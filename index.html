@@ -176,7 +176,7 @@ tr.click { cursor: pointer; } tr.click:hover td { background: var(--soft); }
       '<div class="card"><h3>Send log</h3><ul class="list">' + (log.slice(0, 40).map(function (r) { return '<li><span><b>' + esc(r.ev) + '</b> ' + esc(r.firm) + (r.note ? '<br><span class="muted">' + esc(r.note) + '</span>' : '') + '</span><span class="muted">' + esc(fmtAt(r.at)) + '</span></li>'; }).join('') || '<li><span class="muted">No mails sent yet.</span></li>') + '</ul></div></div>';
   }
   // ---- Saudi call leads: kept in their own tables (not in the snapshot), searched and paged on the server, calls logged straight to Supabase with the member's name.
-  var L = { cat: 'Consultancy', prio: '', status: '', q: '', page: 0, rows: [], total: 0, busy: false, stats: null, id: null, hist: [], T: 0 }, PAGE = 40;
+  var L = { country: '', cat: 'Consultancy', prio: '', status: '', q: '', page: 0, rows: [], total: 0, busy: false, stats: null, id: null, hist: [], T: 0 }, PAGE = 40;
   var OUTC = ['No answer', 'Voicemail left', 'Call back later', 'Spoke', 'Call booked', 'Meeting set', 'Send us a mail', 'Not interested', 'Do not call', 'Wrong number'];
   async function rpc(fn, body) {
     var r = await fetch(SB + '/rest/v1/rpc/' + fn, { method: 'POST', headers: { apikey: ANON, Authorization: 'Bearer ' + ANON, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
@@ -187,7 +187,7 @@ tr.click { cursor: pointer; } tr.click:hover td { background: var(--soft); }
   async function loadLeads(withStats) {
     L.busy = true; if (tab === 'leads') render();
     try {
-      var res = await rpc('qcc_leads_list', { p_key: KEY, p_cat: L.cat, p_prio: L.prio, p_status: L.status, p_q: L.q, p_limit: PAGE, p_offset: L.page * PAGE });
+      var res = await rpc('qcc_leads_list', { p_key: KEY, p_cat: L.cat, p_prio: L.prio, p_status: L.status, p_q: L.q, p_limit: PAGE, p_offset: L.page * PAGE, p_country: L.country });
       L.rows = res.rows || []; L.total = res.total || 0;
       if (withStats !== false) L.stats = await rpc('qcc_leads_stats', { p_key: KEY });
     } catch (e) { if (e.message !== 'auth') toast('Could not load leads: ' + e.message); }
@@ -199,31 +199,31 @@ tr.click { cursor: pointer; } tr.click:hover td { background: var(--soft); }
     var s = L.stats || { by_cat: {}, by_status: {}, today: {}, recent: [], total_calls: 0 }, tot = 0, called = 0;
     Object.keys(s.by_cat).forEach(function (k) { tot += s.by_cat[k].total; called += s.by_cat[k].called; });
     var bs = s.by_status || {}, today = s.today || {}, tn = 0, tl = Object.keys(today).map(function (k) { tn += today[k]; return esc(k) + ' ' + today[k]; }).join(' · ');
-    var kp = '<div class="kpis">' + kpi(tot, 'Saudi leads with a number') + kpi(called, 'Called so far') + kpi(tn, 'Calls today (Saudi date)') + kpi(bs['Spoke'] || 0, 'Spoke') + kpi((bs['Call booked'] || 0) + (bs['Meeting set'] || 0), 'Call or meeting booked') + kpi((bs['Not interested'] || 0) + (bs['Do not call'] || 0), 'Not interested / do not call') + '</div>';
+    var kp = '<div class="kpis">' + kpi(tot, 'Leads with a number') + kpi(called, 'Called so far') + kpi(tn, 'Calls today (Saudi date)') + kpi(bs['Spoke'] || 0, 'Spoke') + kpi((bs['Call booked'] || 0) + (bs['Meeting set'] || 0), 'Call or meeting booked') + kpi((bs['Not interested'] || 0) + (bs['Do not call'] || 0), 'Not interested / do not call') + '</div>';
     var sel = function (id, val, items) { return '<select id="' + id + '">' + items.map(function (x) { return '<option value="' + esc(x[0]) + '"' + (x[0] === val ? ' selected' : '') + '>' + esc(x[1]) + '</option>'; }).join('') + '</select>'; };
     var bar = '<div class="bar">' + '<input id="lq" placeholder="Search company, manager, city or number" value="' + esc(L.q) + '" style="flex:1 1 220px">' +
-      sel('lcat', L.cat, [['Consultancy', 'Consultancies'], ['Developer', 'Developers'], ['Contractor', 'Contractors (own template)'], ['', 'All']]) +
-      sel('lprio', L.prio, [['', 'All priorities'], ['A', 'A: mobile'], ['B', 'B: landline only'], ['C', 'C: contractors']]) +
+      sel('lcountry', L.country, [['', 'All countries'], ['Saudi Arabia', 'Saudi Arabia'], ['UAE', 'UAE']]) + sel('lcat', L.cat, [['Consultancy', 'Consultancies'], ['Developer', 'Developers'], ['Contractor', 'Contractors (own template)'], ['', 'All']]) +
+      sel('lprio', L.prio, [['', 'All priorities'], ['A', 'A: manager mobile'], ['B', 'B: landline or switchboard'], ['C', 'C: contractors']]) +
       sel('lst', L.status, [['', 'All statuses'], ['To call', 'Still to call'], ['Called', 'Called already']].concat(OUTC.map(function (o) { return [o, o]; }))) + '</div>';
     var rows = L.rows.map(function (r) {
       var tel = String(r.mobile || '').replace(/[^+\d]/g, '');
-      return '<div class="callcard"><div class="l"><b dir="auto">' + esc(r.name) + '</b><br><span class="muted" dir="auto">' + esc(r.owner || '') + ' · ' + esc(r.city || '') + ' · ' + esc(r.cat) + ' · ' + esc(r.prio) + (r.same_n > 1 ? ' · same number on ' + r.same_n + ' firms' : '') + (r.in_campaign ? ' · <b>mailed firm: call after its mail</b>' : '') + '</span>' +
+      return '<div class="callcard"><div class="l"><b dir="auto">' + esc(r.name) + '</b><br><span class="muted" dir="auto">' + (r.country && !L.country ? esc(r.country) + ' \u00b7 ' : '') + esc(r.owner || 'Switchboard: ask for design or business development') + ' · ' + esc(r.city || '') + ' · ' + esc(r.cat) + ' · ' + esc(r.prio) + (r.same_n > 1 ? ' · same number on ' + r.same_n + ' firms' : '') + (r.in_campaign ? ' · <b>mailed firm: call after its mail</b>' : '') + '</span>' +
         (r.calls > 0 ? '<br><span class="muted">' + leadTag(r.last_outcome) + ' ' + esc(r.last_by || '') + ' · ' + esc(fmtAt(r.last_call)) + (r.last_notes ? ' · ' + esc(String(r.last_notes).slice(0, 120)) : '') + (r.next_action ? ' → ' + esc(r.next_action) : '') + '</span>' : '') + '</div>' +
         '<div class="row">' + (tel ? '<a class="btn" href="tel:' + esc(tel) + '">' + esc(r.mobile) + '</a>' : (r.landline ? '<a class="btn ghost" href="tel:' + esc(String(r.landline).replace(/[^+\d]/g, '')) + '">' + esc(r.landline) + '</a>' : '')) + leadTag(r.status) + '<button class="btn ghost" data-l="' + esc(r.id) + '">Log call</button></div></div>';
     }).join('') || '<p class="muted">' + (L.busy ? 'Loading…' : 'No leads match.') + '</p>';
     var from = L.total ? L.page * PAGE + 1 : 0, to = Math.min(L.total, (L.page + 1) * PAGE);
     var pager = '<div class="row" style="justify-content:space-between;margin-top:8px"><span class="muted">' + from + '–' + to + ' of ' + L.total + (L.busy ? ' · loading' : '') + '</span><span class="row"><button class="btn ghost" id="lprev"' + (L.page ? '' : ' disabled') + '>Previous</button><button class="btn ghost" id="lnext"' + (to < L.total ? '' : ' disabled') + '>Next</button></span></div>';
     var recent = (s.recent || []).slice(0, 15).map(function (c) { return '<li><span><b dir="auto">' + esc(c.name || c.lead_id) + '</b> ' + leadTag(c.outcome) + (c.person ? ' · ' + esc(c.person) : '') + (c.notes ? '<br><span class="muted">' + esc(String(c.notes).slice(0, 140)) + (c.next ? ' → ' + esc(c.next) : '') + '</span>' : '') + '</span><span class="muted">' + esc(c.member) + '<br>' + esc(fmtAt(c.at)) + '</span></li>'; }).join('') || '<li><span class="muted">No calls logged yet.</span></li>';
-    return kp + '<div class="card"><h3>Saudi leads (register: manager and direct number)</h3><p class="muted">Called today: ' + (tl || 'nobody yet') + '. Calls are logged straight to the shared list with your name; one owner with several firms is updated on all of them. Register emails are not shown and are never mailed.</p>' + bar + rows + pager + '</div>' +
+    return kp + '<div class="card"><h3>Call leads: Saudi register (manager and direct number) and UAE directory (switchboard)</h3><p class="muted">Called today: ' + (tl || 'nobody yet') + '. Calls are logged straight to the shared list with your name; one owner with several firms is updated on all of them. Register and directory emails are not shown and are never mailed.</p>' + bar + rows + pager + '</div>' +
       '<div class="card"><h3>Latest calls (' + (s.total_calls || 0) + ' logged)</h3><ul class="list">' + recent + '</ul></div>';
   }
   function leadDrawerHtml() {
     var r = L.rows.filter(function (x) { return x.id === L.id; })[0]; if (!r) return '';
     var tel = String(r.mobile || '').replace(/[^+\d]/g, ''), tl2 = String(r.landline || '').replace(/[^+\d]/g, '');
     return '<div class="drawer-bg" id="dbg"></div><aside class="drawer"><div class="row"><h2 style="flex:1" dir="auto">' + esc(r.name) + '</h2><button class="btn ghost" id="dclose">Close</button></div>' +
-      '<div class="muted" dir="auto">' + esc(r.owner || '') + '<br>' + esc(r.city || '') + ' · ' + esc(r.cat) + ' · priority ' + esc(r.prio) + (r.activity ? '<br>' + esc(r.activity) : '') + (r.same_n > 1 ? '<br>The same mobile is on ' + r.same_n + ' firms: one call covers all.' : '') + (r.in_campaign ? '<br><b>This firm is in the email campaign: call after its first mail has gone out.</b>' : '') + '</div>' +
+      '<div class="muted" dir="auto">' + esc(r.country || '') + ' \u00b7 ' + esc(r.owner || 'Switchboard: ask for the head of design or technical, or business development') + '<br>' + esc(r.city || '') + ' · ' + esc(r.cat) + ' · priority ' + esc(r.prio) + (r.activity ? '<br>' + esc(r.activity) : '') + (r.same_n > 1 ? '<br>The same mobile is on ' + r.same_n + ' firms: one call covers all.' : '') + (r.in_campaign ? '<br><b>This firm is in the email campaign: call after its first mail has gone out.</b>' : '') + '</div>' +
       '<div class="row">' + (tel ? '<a class="btn" href="tel:' + esc(tel) + '">Call ' + esc(r.mobile) + '</a>' : '') + (tl2 ? '<a class="btn ghost" href="tel:' + esc(tl2) + '">' + esc(r.landline) + '</a>' : '') + leadTag(r.status) + '</div>' +
-      '<p class="muted">Saudi Arabia works Sunday to Thursday. Call 09:00 to 16:00 Saudi time (08:00 to 15:00 Cairo), not at prayer times.</p><h3 style="margin:6px 0 0">Log this call</h3>' +
+      '<p class="muted">' + (r.country === 'UAE' ? 'The UAE works Monday to Friday (Friday half day). Call 09:00 to 17:00 UAE time (07:00 to 15:00 Cairo), not at prayer times; no calls on 2 and 3 Dec (National Day).' : 'Saudi Arabia works Sunday to Thursday. Call 09:00 to 16:00 Saudi time (08:00 to 15:00 Cairo), not at prayer times.') + '</p><h3 style="margin:6px 0 0">Log this call</h3>' +
       '<label>Outcome<select id="lo2">' + OUTC.map(function (o) { return '<option>' + esc(o) + '</option>'; }).join('') + '</select></label>' +
       '<label>Spoke with<input id="lp2" placeholder="Name and role"></label><label>Feedback / notes<textarea id="ln2" placeholder="What they said"></textarea></label><label>Next step<input id="lx2" placeholder="Next step and date"></label>' +
       '<div><button class="btn" id="lsave2">Save call</button></div><p class="muted">Not interested, Do not call and Wrong number mark every firm that shares this mobile. Respect a "do not call" at once.</p>' +
@@ -245,7 +245,7 @@ tr.click { cursor: pointer; } tr.click:hover td { background: var(--soft); }
     if (!D) { loginView(); return; }
     var meta = get('meta') || {}, ageMin = meta.at ? Math.round((Date.now() - new Date(meta.at.replace(' ', 'T')).getTime()) / 60000) : 999;
     var dot = err ? 'off' : ageMin > 8 ? 'warn' : '', stale = ageMin > 8 ? 'PC not updating for ' + ageMin + ' min' : 'Live · PC updated ' + (ageMin < 2 ? 'just now' : ageMin + ' min ago');
-    var tabs = [['overview', 'Overview'], ['firms', 'Firms'], ['calls', 'Calls'], ['leads', 'Saudi leads'], ['people', 'People'], ['activity', 'Activity'], ['control', 'Control']];
+    var tabs = [['overview', 'Overview'], ['firms', 'Firms'], ['calls', 'Calls'], ['leads', 'Call leads'], ['people', 'People'], ['activity', 'Activity'], ['control', 'Control']];
     var body = tab === 'firms' ? firmsView() : tab === 'calls' ? callsView() : tab === 'leads' ? leadsView() : tab === 'people' ? peopleView() : tab === 'activity' ? activityView() : tab === 'control' ? controlView() : overview();
     var keep = document.activeElement && document.activeElement.id, selStart = document.activeElement && document.activeElement.selectionStart;
     $app.innerHTML = '<header><span class="plate"><picture><source srcset="qcc-logo-dark.png" media="(prefers-color-scheme: dark)"><img src="qcc-logo-light.png" alt="QCC | Qinwan Consultant Company"></picture></span><h1>Campaign Control · Team</h1><span class="sp"></span><span class="me">' + esc(me().member || '') + (me().title ? ' · ' + esc(me().title) : '') + '</span><button class="btn ghost" id="logout" style="padding:6px 12px;min-height:32px">Sign out</button><span class="live"><i class="dot ' + dot + '"></i>' + esc(err || stale) + '</span></header><nav>' + tabs.map(function (t) { return '<button data-t="' + t[0] + '" class="' + (tab === t[0] ? 'on' : '') + '">' + t[1] + '</button>'; }).join('') + '</nav><main>' + body + '<p class="muted">Copy of the campaign data, refreshed from the PC every minute. Changes you make here are sent to Abdelrahman\'s PC and logged with your name. First mails go out automatically as each firm opens.</p></main>' + (L.id ? leadDrawerHtml() : DR ? drawerHtml() : '');
@@ -262,7 +262,7 @@ tr.click { cursor: pointer; } tr.click:hover td { background: var(--soft); }
     var lo = document.getElementById('logout'); if (lo) lo.onclick = function () { if (confirm('Sign out of the QCC team dashboard on this device?')) logout(); };
     var lb = function (id, ev, fn) { var e = document.getElementById(id); if (e) e.addEventListener(ev, fn); };
     lb('lq', 'input', function () { L.q = document.getElementById('lq').value; leadFilterChanged(); });
-    lb('lcat', 'change', function () { L.cat = document.getElementById('lcat').value; leadFilterChanged(); }); lb('lprio', 'change', function () { L.prio = document.getElementById('lprio').value; leadFilterChanged(); }); lb('lst', 'change', function () { L.status = document.getElementById('lst').value; leadFilterChanged(); });
+    lb('lcountry', 'change', function () { L.country = document.getElementById('lcountry').value; leadFilterChanged(); }); lb('lcat', 'change', function () { L.cat = document.getElementById('lcat').value; leadFilterChanged(); }); lb('lprio', 'change', function () { L.prio = document.getElementById('lprio').value; leadFilterChanged(); }); lb('lst', 'change', function () { L.status = document.getElementById('lst').value; leadFilterChanged(); });
     lb('lprev', 'click', function () { if (L.page > 0) { L.page--; loadLeads(false); window.scrollTo(0, 0); } }); lb('lnext', 'click', function () { L.page++; loadLeads(false); window.scrollTo(0, 0); });
     [].forEach.call($app.querySelectorAll('button[data-l]'), function (b) { b.onclick = function () { openLead(b.getAttribute('data-l')); }; });
     lb('lsave2', 'click', saveCall);
