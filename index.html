@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>QCC Campaign Control | Team</title>
+<link rel="icon" type="image/png" href="qcc-logo-light.png">
+<style>
+:root { --bg:#f4f3ef; --panel:#fff; --fg:#1b2230; --muted:#667085; --line:#e4e2db; --accent:#1d4f91; --ok:#1d8a5a; --warn:#c27a0e; --bad:#c0392f; --soft:#f0eee8; --c1:#2a5fa8; --c2:#e08e2b; --c3:#8793a5; }
+@media (prefers-color-scheme: dark) { :root { --bg:#10141a; --panel:#181e27; --fg:#e9ecf1; --muted:#99a3b3; --line:#283140; --accent:#6ea0e6; --ok:#4fc08d; --warn:#e3a54b; --bad:#ee7168; --soft:#141a22; --c1:#6ea0e6; --c2:#e6a64f; --c3:#7d8a9c; } }
+* { box-sizing: border-box; } html, body { margin: 0; }
+body { background: var(--bg); color: var(--fg); font: 14px/1.5 "Segoe UI", system-ui, -apple-system, sans-serif; -webkit-font-smoothing: antialiased; }
+header { position: sticky; top: 0; z-index: 10; background: var(--panel); border-bottom: 1px solid var(--line); padding: 8px 14px; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+header .plate { display: block; } header img { height: 30px; width: auto; display: block; }
+header h1 { font-size: 15px; margin: 0; font-weight: 650; } header .sp { flex: 1; }
+.live { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); } .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--ok); } .dot.off { background: var(--bad); } .dot.warn { background: var(--warn); }
+nav { display: flex; gap: 6px; padding: 10px 14px 0; overflow-x: auto; } nav button { flex: 0 0 auto; background: var(--panel); color: var(--fg); border: 1px solid var(--line); border-radius: 999px; padding: 8px 14px; font: inherit; cursor: pointer; min-height: 38px; } nav button.on { background: var(--fg); color: var(--bg); border-color: var(--fg); }
+main { max-width: 1180px; margin: 0 auto; padding: 14px; display: flex; flex-direction: column; gap: 14px; }
+.hero { background: linear-gradient(135deg, color-mix(in srgb, var(--accent) 22%, var(--panel)), var(--panel) 70%); border: 1px solid var(--line); border-radius: 14px; padding: 18px; } .hero h2 { margin: 0 0 4px; font-size: 20px; } .hero p { margin: 0; color: var(--muted); }
+.kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; } .kpi { background: var(--panel); border: 1px solid var(--line); border-top: 3px solid var(--fg); border-radius: 12px; padding: 12px; } .kpi b { display: block; font-size: 26px; font-variant-numeric: tabular-nums; } .kpi span { color: var(--muted); font-size: 12px; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 14px; min-width: 0; } .card h3 { margin: 0 0 8px; font-size: 14px; } .grid { display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr); } @media (min-width: 860px) { .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.muted { color: var(--muted); font-size: 12px; } ul.list { list-style: none; margin: 0; padding: 0; } ul.list li { display: flex; justify-content: space-between; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line); } ul.list li:last-child { border: 0; }
+.tag { display: inline-block; border-radius: 999px; padding: 1px 9px; font-size: 11px; border: 1px solid var(--line); background: var(--soft); white-space: nowrap; } .tag.ok { color: var(--ok); border-color: var(--ok); } .tag.warn { color: var(--warn); border-color: var(--warn); } .tag.bad { color: var(--bad); border-color: var(--bad); }
+input, select { background: var(--panel); color: var(--fg); border: 1px solid var(--line); border-radius: 8px; padding: 9px 10px; font: inherit; min-height: 40px; max-width: 100%; } .bar { display: flex; gap: 8px; flex-wrap: wrap; }
+.tw { overflow-x: auto; } table { width: 100%; border-collapse: collapse; font-size: 13px; } th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; } th { color: var(--muted); font-weight: 600; white-space: nowrap; } td.num { white-space: nowrap; }
+a { color: var(--accent); } .btn { display: inline-block; background: var(--accent); color: #fff; border: 0; border-radius: 8px; padding: 9px 14px; text-decoration: none; font: inherit; cursor: pointer; min-height: 38px; } .btn.ghost { background: transparent; color: var(--accent); border: 1px solid var(--accent); }
+.login { max-width: 460px; margin: 12vh auto; padding: 0 14px; display: flex; flex-direction: column; gap: 12px; } .err { color: var(--bad); }
+.callcard { display: flex; justify-content: space-between; gap: 10px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--line); flex-wrap: wrap; } .callcard:last-child { border: 0; } .callcard .l { min-width: 0; flex: 1 1 200px; }
+.bars { display: flex; align-items: flex-end; gap: 4px; height: 120px; } .bars div { flex: 1 1 0; min-width: 8px; background: var(--c1); border-radius: 3px 3px 0 0; position: relative; } .bars div.sent { background: var(--ok); } .axis { display: flex; gap: 4px; margin-top: 4px; } .axis span { flex: 1 1 0; min-width: 8px; font-size: 9px; color: var(--muted); text-align: center; overflow: hidden; }
+@media (prefers-reduced-motion: no-preference) { .hero, .card { animation: rise .5s both; } @keyframes rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } } }
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script>
+(function () {
+  'use strict';
+  var SB = 'https://xqryaeqenvvlrbudiquo.supabase.co', ANON = 'sb_publishable_qZpYU4C9ykzTyryxnAjZAg_koDHefD3';
+  var KEY = '', D = null, tab = 'overview', F = { q: '', country: '', status: '', segment: '' }, C = { q: '', country: '' }, lastOk = 0, err = '';
+  var $app = document.getElementById('app');
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function get(k) { return D && D[k] ? D[k].data : null; }
+  function fmtDay(d) { if (!d) return ''; var x = new Date(d + 'T12:00:00'); return isNaN(x) ? d : x.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }); }
+  function ago(iso) { if (!iso) return ''; var s = Math.round((Date.now() - new Date(iso.replace(' ', 'T') + (iso.indexOf('+') < 0 && iso.indexOf('Z') < 0 ? '' : '')).getTime()) / 1000); if (isNaN(s)) return ''; return s < 90 ? 'just now' : s < 5400 ? Math.round(s / 60) + ' min ago' : s < 172800 ? Math.round(s / 3600) + ' h ago' : Math.round(s / 86400) + ' d ago'; }
+  function today() { var d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+  function sentLike(f) { return !!f.sent || /^(email sent|follow-up|replied|meeting|not interested|bounced)/i.test(f.status || ''); }
+  async function load() {
+    try {
+      var r = await fetch(SB + '/rest/v1/rpc/qcc_team_snapshot', { method: 'POST', headers: { apikey: ANON, Authorization: 'Bearer ' + ANON, 'Content-Type': 'application/json' }, body: JSON.stringify({ p_key: KEY }) });
+      if (r.status === 401 || r.status === 403) { err = 'That access key is not valid. Ask Abdelrahman for a new link.'; D = null; localStorage.removeItem('qcc_key'); render(); return; }
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      D = await r.json(); lastOk = Date.now(); err = ''; try { localStorage.setItem('qcc_key', KEY); } catch (e) {} render();
+    } catch (e) { err = 'Could not reach the server: ' + e.message; render(); }
+  }
+  function loginView() {
+    $app.innerHTML = '<div class="login"><div class="plate" style="align-self:flex-start"><picture><source srcset="qcc-logo-dark.png" media="(prefers-color-scheme: dark)"><img style="height:44px;width:auto;display:block" src="qcc-logo-light.png" alt="QCC | Qinwan Consultant Company"></picture></div><h2 style="margin:0">QCC Campaign Control</h2><p class="muted">Team view. Open the personal link Abdelrahman sent you, or paste your access key here.</p><input id="k" placeholder="Access key" autocomplete="off"><button class="btn" id="go">Open</button><p class="err" id="e">' + esc(err) + '</p></div>';
+    document.getElementById('go').onclick = function () { KEY = document.getElementById('k').value.trim(); if (KEY) load(); };
+  }
+  function kpi(n, l) { return '<div class="kpi"><b>' + esc(n) + '</b><span>' + esc(l) + '</span></div>'; }
+  function tagFor(st) { var c = /^(replied|meeting)/i.test(st) ? 'ok' : /bounce|stop|not interested/i.test(st) ? 'bad' : /^(email sent|follow-up)/i.test(st) ? 'ok' : ''; return '<span class="tag ' + c + '">' + esc(st || 'Not sent') + '</span>'; }
+  function overview() {
+    var firms = get('firms') || [], meta = get('meta') || {}, a = meta.autosend || {}, sn = meta.snapshot || {}, t = today();
+    var sent = firms.filter(sentLike).length, replies = firms.filter(function (f) { return f.replied || /replied/i.test(f.status); }).length, meet = firms.filter(function (f) { return /meeting/i.test(f.status); }).length;
+    var due = firms.filter(function (f) { return f.planned === t; }), doneToday = due.filter(sentLike).length;
+    var byDay = {}; firms.forEach(function (f) { if (f.planned) { byDay[f.planned] = byDay[f.planned] || { n: 0, s: 0 }; byDay[f.planned].n++; if (sentLike(f)) byDay[f.planned].s++; } });
+    var days = Object.keys(byDay).sort().filter(function (d) { return d >= '2026-11-29'; }).slice(0, 24), max = Math.max.apply(null, days.map(function (d) { return byDay[d].n; }).concat([1]));
+    var bars = days.map(function (d) { var v = byDay[d]; return '<div class="' + (v.s === v.n ? 'sent' : '') + '" title="' + esc(fmtDay(d) + ': ' + v.n + ' planned, ' + v.s + ' sent') + '" style="height:' + Math.max(4, Math.round(v.n / max * 110)) + 'px"></div>'; }).join('');
+    var axis = days.map(function (d, i) { return '<span>' + (i % 3 === 0 ? esc(d.slice(8) + '/' + d.slice(5, 7)) : '') + '</span>'; }).join('');
+    var nxt = (a.next || []).map(function (n) { return '<li><span><b>' + esc(n.firm) + '</b> <span class="muted">' + esc(n.country) + ' · ' + esc((n.at_local || '').slice(11)) + ' local</span></span><span class="muted">' + esc(n.at_cairo) + '</span></li>'; }).join('') || '<li><span class="muted">Nothing else scheduled right now.</span></li>';
+    var st = a.paused ? '<span class="tag bad">PAUSED</span> ' + esc(a.pause_reason || '') : a.enabled ? '<span class="tag ok">ON</span> ' + (a.sent_today || 0) + ' of ' + (a.cap || 19) + ' sent today' : '<span class="tag">OFF</span>';
+    var rows = due.map(function (f) { return '<li><span><b>' + esc(f.firm) + '</b> <span class="muted">' + esc(f.country) + ' · tier ' + esc(f.tier) + '</span></span>' + tagFor(f.status) + '</li>'; }).join('') || '<li><span class="muted">No mails planned for today.</span></li>';
+    return '<div class="hero"><h2>' + esc(new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })) + '</h2><p>' + doneToday + ' of ' + due.length + ' planned mails sent today. ' + sent + ' firms mailed so far, ' + replies + ' replies, ' + meet + ' meetings set.</p></div>' +
+      '<div class="kpis">' + kpi(firms.length, 'Firms in the campaign') + kpi(sent, 'Mailed so far') + kpi(replies, 'Replies') + kpi(meet, 'Meetings set') + kpi((get('calls') || []).filter(function (c) { return c.phone; }).length, 'Phone numbers') + kpi((get('people') || []).length, 'Managers found') + '</div>' +
+      '<div class="grid"><div class="card"><h3>Auto-send</h3><p class="muted">' + st + '</p><h3 style="margin-top:10px">Next to go</h3><ul class="list">' + nxt + '</ul></div>' +
+      '<div class="card"><h3>Today (' + esc(fmtDay(t)) + ')</h3><ul class="list">' + rows + '</ul></div>' +
+      '<div class="card"><h3>Mails planned per day</h3><div class="bars" role="img" aria-label="Mails planned per day">' + bars + '</div><div class="axis">' + axis + '</div><p class="muted">Green = all sent. Mirror of the PC at ' + esc(meta.at || '') + '.</p></div>' +
+      '<div class="card"><h3>Latest events</h3><ul class="list">' + ((get('activity') || []).slice(0, 8).map(function (e) { return '<li><span><b>' + esc(e.kind) + '</b> ' + esc(e.firm) + '</span><span class="muted">' + esc((e.at || '').slice(5, 16)) + '</span></li>'; }).join('') || '<li><span class="muted">No sends or replies recorded yet.</span></li>') + '</ul></div></div>';
+  }
+  function firmsView() {
+    var firms = get('firms') || [], q = F.q.toLowerCase();
+    var rows = firms.filter(function (f) { return (!q || (f.firm + ' ' + f.email).toLowerCase().indexOf(q) >= 0) && (!F.country || f.country === F.country) && (!F.status || (f.status || 'Not sent') === F.status) && (!F.segment || f.segment === F.segment); });
+    function opts(k) { var s = {}; firms.forEach(function (f) { s[f[k] || (k === 'status' ? 'Not sent' : '')] = 1; }); return Object.keys(s).sort().map(function (v) { return '<option>' + esc(v) + '</option>'; }).join(''); }
+    return '<div class="card"><div class="bar"><input id="fq" placeholder="Search firm or email" value="' + esc(F.q) + '"><select id="fc"><option value="">All countries</option>' + opts('country') + '</select><select id="fs"><option value="">All statuses</option>' + opts('status') + '</select><select id="fg"><option value="">All segments</option>' + opts('segment') + '</select></div><p class="muted">' + rows.length + ' of ' + firms.length + ' firms</p><div class="tw"><table><thead><tr><th>Firm</th><th>Country</th><th>Segment</th><th>Tier</th><th>Planned</th><th>Status</th></tr></thead><tbody>' +
+      rows.slice(0, 400).map(function (f) { return '<tr><td>' + esc(f.firm) + (f.hold ? '<br><span class="muted">' + esc(String(f.hold).slice(0, 80)) + '</span>' : '') + '</td><td>' + esc(f.country) + '</td><td>' + esc(f.segment) + '</td><td>' + esc(f.tier) + '</td><td class="num">' + esc(fmtDay(f.planned)) + '</td><td>' + tagFor(f.status) + '</td></tr>'; }).join('') + '</tbody></table></div></div>';
+  }
+  function callsView() {
+    var calls = get('calls') || [], q = C.q.toLowerCase();
+    var rows = calls.filter(function (c) { return (!q || (c.firm + ' ' + c.country).toLowerCase().indexOf(q) >= 0) && (!C.country || c.country === C.country); });
+    var cs = {}; calls.forEach(function (c) { cs[c.country] = 1; });
+    return '<div class="card"><div class="bar"><input id="cq" placeholder="Search firm" value="' + esc(C.q) + '"><select id="cc"><option value="">All countries</option>' + Object.keys(cs).sort().map(function (v) { return '<option>' + esc(v) + '</option>'; }).join('') + '</select></div>' +
+      rows.map(function (c) { var tel = String(c.phone || '').replace(/[^+\d]/g, ''), wa = String(c.whatsapp || '').replace(/[^\d]/g, ''); return '<div class="callcard"><div class="l"><b>' + esc(c.firm) + '</b><br><span class="muted">' + esc(c.country) + ' · ' + esc(c.segment) + ' · ' + esc(c.time_zone || '') + ' · ' + esc(c.working_days || '') + '</span></div><div>' + (tel ? '<a class="btn" href="tel:' + esc(tel) + '">' + esc(c.phone) + '</a> ' : '<span class="muted">No number on its site</span> ') + (c.confidence && c.confidence !== 'high' ? '<span class="tag warn">verify first</span> ' : '') + (wa ? '<a class="btn ghost" href="https://wa.me/' + esc(wa) + '" rel="noopener">WhatsApp</a>' : '') + '</div></div>'; }).join('') + '</div>';
+  }
+  function peopleView() {
+    var ppl = get('people') || [];
+    return '<div class="card"><h3>' + ppl.length + ' managers found on LinkedIn</h3><div class="tw"><table><thead><tr><th>Person</th><th>Firm</th><th>Role</th><th>Status</th></tr></thead><tbody>' + ppl.map(function (p) { var ok = /^https:\/\/([a-z]+\.)?linkedin\.com\//.test(p.url || ''); return '<tr><td>' + (ok ? '<a href="' + esc(p.url) + '" rel="noopener" target="_blank">' + esc(p.person) + '</a>' : esc(p.person)) + '<br><span class="muted">' + esc(p.title) + '</span></td><td>' + esc(p.firm) + '</td><td>' + esc(p.role) + '</td><td>' + esc(p.connection) + '</td></tr>'; }).join('') + '</tbody></table></div></div>';
+  }
+  function activityView() {
+    var tch = (get('touches') || []).slice().reverse(), log = get('sendlog') || [];
+    return '<div class="grid"><div class="card"><h3>Calls and touches (' + tch.length + ')</h3><ul class="list">' + (tch.map(function (t) { return '<li><span><b>' + esc(t.firm || t.firm_email) + '</b> ' + esc(t.channel) + ' · ' + esc(t.outcome) + (t.person ? ' · ' + esc(t.person) : '') + (t.notes ? '<br><span class="muted">' + esc(t.notes) + (t.next ? ' → ' + esc(t.next) : '') + '</span>' : '') + '</span><span class="muted">' + esc(t.date) + '</span></li>'; }).join('') || '<li><span class="muted">Nothing logged yet.</span></li>') + '</ul></div>' +
+      '<div class="card"><h3>Send log</h3><ul class="list">' + (log.slice(0, 40).map(function (r) { return '<li><span><b>' + esc(r.ev) + '</b> ' + esc(r.firm) + (r.note ? '<br><span class="muted">' + esc(r.note) + '</span>' : '') + '</span><span class="muted">' + esc((r.at || '').slice(5, 16).replace('T', ' ')) + '</span></li>'; }).join('') || '<li><span class="muted">No mails sent yet.</span></li>') + '</ul></div></div>';
+  }
+  function render() {
+    if (!D) { loginView(); return; }
+    var meta = get('meta') || {}, ageMin = meta.at ? Math.round((Date.now() - new Date(meta.at.replace(' ', 'T')).getTime()) / 60000) : 999;
+    var dot = err ? 'off' : ageMin > 8 ? 'warn' : '', stale = ageMin > 8 ? 'PC not updating for ' + ageMin + ' min' : 'Live · PC updated ' + (ageMin < 2 ? 'just now' : ageMin + ' min ago');
+    var tabs = [['overview', 'Overview'], ['firms', 'Firms'], ['calls', 'Calls'], ['people', 'People'], ['activity', 'Activity']];
+    var body = tab === 'firms' ? firmsView() : tab === 'calls' ? callsView() : tab === 'people' ? peopleView() : tab === 'activity' ? activityView() : overview();
+    var keep = document.activeElement && document.activeElement.id, selStart = document.activeElement && document.activeElement.selectionStart;
+    $app.innerHTML = '<header><span class="plate"><picture><source srcset="qcc-logo-dark.png" media="(prefers-color-scheme: dark)"><img src="qcc-logo-light.png" alt="QCC | Qinwan Consultant Company"></picture></span><h1>Campaign Control · Team</h1><span class="sp"></span><span class="live"><i class="dot ' + dot + '"></i>' + esc(err || stale) + '</span></header><nav>' + tabs.map(function (t) { return '<button data-t="' + t[0] + '" class="' + (tab === t[0] ? 'on' : '') + '">' + t[1] + '</button>'; }).join('') + '</nav><main>' + body + '<p class="muted">Read-only copy of the campaign data, refreshed from the PC every minute. First mails go out automatically as each firm opens; follow-ups and replies are handled by Abdelrahman.</p></main>';
+    [].forEach.call($app.querySelectorAll('nav button'), function (b) { b.onclick = function () { tab = b.getAttribute('data-t'); render(); window.scrollTo(0, 0); }; });
+    var bind = function (id, obj, key, ev) { var e = document.getElementById(id); if (e) e.addEventListener(ev || 'input', function () { obj[key] = e.value; render(); }); };
+    bind('fq', F, 'q'); bind('fc', F, 'country', 'change'); bind('fs', F, 'status', 'change'); bind('fg', F, 'segment', 'change'); bind('cq', C, 'q'); bind('cc', C, 'country', 'change');
+    ['fc', 'fs', 'fg', 'cc'].forEach(function (id) { var e = document.getElementById(id); if (e) e.value = ({ fc: F.country, fs: F.status, fg: F.segment, cc: C.country })[id]; });
+    if (keep) { var e = document.getElementById(keep); if (e) { e.focus(); try { e.setSelectionRange(selStart, selStart); } catch (x) {} } }
+  }
+  var m = /[#&]k=([^&]+)/.exec(location.hash); if (m) { KEY = decodeURIComponent(m[1]); history.replaceState(null, '', location.pathname); } else { try { KEY = localStorage.getItem('qcc_key') || ''; } catch (e) {} }
+  if (KEY) { load(); } else { loginView(); }
+  setInterval(function () { if (KEY && D) load(); }, 45000);
+})();
+</script>
+</body>
+</html>
