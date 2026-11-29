@@ -63,6 +63,7 @@ tr.click { cursor: pointer; } tr.click:hover td { background: var(--soft); }
 
   function toast(t) { var e = document.getElementById('toast'); if (!e) { e = document.createElement('div'); e.id = 'toast'; e.className = 'toast'; document.body.appendChild(e); } e.textContent = t; e.style.display = 'block'; clearTimeout(TOASTT); TOASTT = setTimeout(function () { e.style.display = 'none'; }, 6000); }
   function me() { return (D && D._me) || {}; }
+  function isAdmin() { return me().role === 'admin'; }
   async function cmd(name, args, label) {
     try {
       var r = await fetch(SB + '/rest/v1/rpc/qcc_submit', { method: 'POST', headers: { apikey: ANON, Authorization: 'Bearer ' + ANON, 'Content-Type': 'application/json' }, body: JSON.stringify({ p_key: KEY, p_cmd: name, p_args: args || {} }) });
@@ -235,20 +236,30 @@ tr.click { cursor: pointer; } tr.click:hover td { background: var(--soft); }
     if (L.id === id) render();
   }
   async function saveCall() {
+    if (L.saving) return; L.saving = true; var sb = document.getElementById('lsave2'); if (sb) { sb.disabled = true; sb.textContent = 'Saving...'; }
     var id = L.id, v = function (x) { var e = document.getElementById(x); return e ? e.value : ''; };
     try {
       var r = await rpc('qcc_log_call', { p_key: KEY, p_id: id, p_outcome: v('lo2'), p_person: v('lp2'), p_notes: v('ln2'), p_next: v('lx2') });
       toast('Call saved by ' + r.member + (r.rows_updated > 1 ? ' (' + r.rows_updated + ' firms share this number)' : '')); L.hist = await rpc('qcc_lead_history', { p_key: KEY, p_id: id }); await loadLeads(true); L.id = null; render();
     } catch (e) { if (e.message !== 'auth') toast('Not saved: ' + e.message); }
+    L.saving = false; if (D && L.id) render();
   }
   function render() {
     if (!D) { loginView(); return; }
     var meta = get('meta') || {}, ageMin = meta.at ? Math.round((Date.now() - new Date(meta.at.replace(' ', 'T')).getTime()) / 60000) : 999;
     var dot = err ? 'off' : ageMin > 8 ? 'warn' : '', stale = ageMin > 8 ? 'PC not updating for ' + ageMin + ' min' : 'Live · PC updated ' + (ageMin < 2 ? 'just now' : ageMin + ' min ago');
     var tabs = [['overview', 'Overview'], ['firms', 'Firms'], ['calls', 'Calls'], ['leads', 'Call leads'], ['people', 'People'], ['activity', 'Activity'], ['control', 'Control']];
+    if (!isAdmin()) { tabs = tabs.filter(function (t) { return t[0] !== 'control'; }); if (tab === 'control') tab = 'overview'; }
     var body = tab === 'firms' ? firmsView() : tab === 'calls' ? callsView() : tab === 'leads' ? leadsView() : tab === 'people' ? peopleView() : tab === 'activity' ? activityView() : tab === 'control' ? controlView() : overview();
+    var fv = {}; ['lo2', 'lp2', 'ln2', 'lx2'].forEach(function (id) { var e = document.getElementById(id); if (e) fv[id] = e.value; });
     var keep = document.activeElement && document.activeElement.id, selStart = document.activeElement && document.activeElement.selectionStart;
     $app.innerHTML = '<header><span class="plate"><picture><source srcset="qcc-logo-dark.png" media="(prefers-color-scheme: dark)"><img src="qcc-logo-light.png" alt="QCC | Qinwan Consultant Company"></picture></span><h1>Campaign Control · Team</h1><span class="sp"></span><span class="me">' + esc(me().member || '') + (me().title ? ' · ' + esc(me().title) : '') + '</span><button class="btn ghost" id="logout" style="padding:6px 12px;min-height:32px">Sign out</button><span class="live"><i class="dot ' + dot + '"></i>' + esc(err || stale) + '</span></header><nav>' + tabs.map(function (t) { return '<button data-t="' + t[0] + '" class="' + (tab === t[0] ? 'on' : '') + '">' + t[1] + '</button>'; }).join('') + '</nav><main>' + body + '<p class="muted">Copy of the campaign data, refreshed from the PC every minute. Changes you make here are sent to Abdelrahman\'s PC and logged with your name. First mails go out automatically as each firm opens.</p></main>' + (L.id ? leadDrawerHtml() : DR ? drawerHtml() : '');
+    Object.keys(fv).forEach(function (id) { var e = document.getElementById(id); if (e) e.value = fv[id]; });
+    if (!isAdmin()) {
+      var e1 = document.getElementById('dst'); if (e1 && e1.parentNode) e1.parentNode.remove();
+      var e2 = document.getElementById('dtest'); if (e2) { var rw = e2.parentNode, pp = rw.nextElementSibling; if (pp && pp.tagName === 'P') pp.remove(); rw.remove(); }
+      [].forEach.call($app.querySelectorAll('select[data-pu]'), function (x) { x.disabled = true; });
+    }
     [].forEach.call($app.querySelectorAll('nav button'), function (b) { b.onclick = function () { tab = b.getAttribute('data-t'); render(); window.scrollTo(0, 0); if (tab === 'leads' && !L.stats) loadLeads(true); }; });
     var bind = function (id, obj, key, ev) { var e = document.getElementById(id); if (e) e.addEventListener(ev || 'input', function () { obj[key] = e.value; render(); }); };
     bind('fq', F, 'q'); bind('fc', F, 'country', 'change'); bind('fs', F, 'status', 'change'); bind('fg', F, 'segment', 'change'); bind('cq', C, 'q'); bind('cc', C, 'country', 'change');
