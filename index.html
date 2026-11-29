@@ -29,6 +29,12 @@ a { color: var(--accent); } .btn { display: inline-block; background: var(--acce
 .callcard { display: flex; justify-content: space-between; gap: 10px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--line); flex-wrap: wrap; } .callcard:last-child { border: 0; } .callcard .l { min-width: 0; flex: 1 1 200px; }
 .bars { display: flex; align-items: flex-end; gap: 4px; height: 120px; } .bars div { flex: 1 1 0; min-width: 8px; background: var(--c1); border-radius: 3px 3px 0 0; position: relative; } .bars div.sent { background: var(--ok); } .axis { display: flex; gap: 4px; margin-top: 4px; } .axis span { flex: 1 1 0; min-width: 8px; font-size: 9px; color: var(--muted); text-align: center; overflow: hidden; }
 @media (prefers-reduced-motion: no-preference) { .hero, .card { animation: rise .5s both; } @keyframes rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } } }
+
+.toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: 18px; background: var(--fg); color: var(--bg); padding: 10px 16px; border-radius: 10px; z-index: 60; max-width: 92vw; font-size: 13px; }
+.drawer-bg { position: fixed; inset: 0; background: rgba(8,12,20,.5); z-index: 40; } .drawer { position: fixed; top: 0; right: 0; bottom: 0; width: min(520px, 100%); background: var(--panel); border-left: 1px solid var(--line); z-index: 41; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+.drawer h2 { margin: 0; font-size: 18px; } .drawer label { display: flex; flex-direction: column; gap: 4px; color: var(--muted); font-size: 12px; } .drawer textarea { background: var(--panel); color: var(--fg); border: 1px solid var(--line); border-radius: 8px; padding: 9px 10px; font: inherit; min-height: 70px; max-width: 100%; }
+.btn.warn { background: var(--warn); } .btn.bad { background: var(--bad); } .btn[disabled] { opacity: .5; cursor: not-allowed; } .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; } .me { font-size: 12px; color: var(--muted); }
+tr.click { cursor: pointer; } tr.click:hover td { background: var(--soft); }
 </style>
 </head>
 <body>
@@ -37,21 +43,75 @@ a { color: var(--accent); } .btn { display: inline-block; background: var(--acce
 (function () {
   'use strict';
   var SB = 'https://xqryaeqenvvlrbudiquo.supabase.co', ANON = 'sb_publishable_qZpYU4C9ykzTyryxnAjZAg_koDHefD3';
-  var KEY = '', D = null, tab = 'overview', F = { q: '', country: '', status: '', segment: '' }, C = { q: '', country: '' }, lastOk = 0, err = '';
+  var KEY = '', D = null, DR = null, TOASTT = 0, POLL = 0, tab = 'overview', F = { q: '', country: '', status: '', segment: '' }, C = { q: '', country: '' }, lastOk = 0, err = '';
   var $app = document.getElementById('app');
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function get(k) { return D && D[k] ? D[k].data : null; }
   function fmtDay(d) { if (!d) return ''; var x = new Date(d + 'T12:00:00'); return isNaN(x) ? d : x.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }); }
   function ago(iso) { if (!iso) return ''; var s = Math.round((Date.now() - new Date(iso.replace(' ', 'T') + (iso.indexOf('+') < 0 && iso.indexOf('Z') < 0 ? '' : '')).getTime()) / 1000); if (isNaN(s)) return ''; return s < 90 ? 'just now' : s < 5400 ? Math.round(s / 60) + ' min ago' : s < 172800 ? Math.round(s / 3600) + ' h ago' : Math.round(s / 86400) + ' d ago'; }
+  function fmtAt(iso) { var d = new Date(iso); return isNaN(d) ? String(iso || '').slice(5, 16) : d.toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }); }
   function today() { var d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
   function sentLike(f) { return !!f.sent || /^(email sent|follow-up|replied|meeting|not interested|bounced)/i.test(f.status || ''); }
-  async function load() {
+  async function load(quiet) {
     try {
       var r = await fetch(SB + '/rest/v1/rpc/qcc_team_snapshot', { method: 'POST', headers: { apikey: ANON, Authorization: 'Bearer ' + ANON, 'Content-Type': 'application/json' }, body: JSON.stringify({ p_key: KEY }) });
       if (r.status === 401 || r.status === 403) { err = 'That access key is not valid. Ask Abdelrahman for a new link.'; D = null; localStorage.removeItem('qcc_key'); render(); return; }
       if (!r.ok) throw new Error('HTTP ' + r.status);
-      D = await r.json(); lastOk = Date.now(); err = ''; try { localStorage.setItem('qcc_key', KEY); } catch (e) {} render();
+      D = await r.json(); lastOk = Date.now(); err = ''; try { localStorage.setItem('qcc_key', KEY); } catch (e) {} if (!quiet) render();
     } catch (e) { err = 'Could not reach the server: ' + e.message; render(); }
+  }
+
+  function toast(t) { var e = document.getElementById('toast'); if (!e) { e = document.createElement('div'); e.id = 'toast'; e.className = 'toast'; document.body.appendChild(e); } e.textContent = t; e.style.display = 'block'; clearTimeout(TOASTT); TOASTT = setTimeout(function () { e.style.display = 'none'; }, 6000); }
+  function me() { return (D && D._me) || {}; }
+  async function cmd(name, args, label) {
+    try {
+      var r = await fetch(SB + '/rest/v1/rpc/qcc_submit', { method: 'POST', headers: { apikey: ANON, Authorization: 'Bearer ' + ANON, 'Content-Type': 'application/json' }, body: JSON.stringify({ p_key: KEY, p_cmd: name, p_args: args || {} }) });
+      if (!r.ok) { var t = await r.text(); throw new Error(t.indexOf('too many') >= 0 ? 'too many pending commands, wait a minute' : 'not accepted (' + r.status + ')'); }
+      var id = await r.json(); toast((label || name) + ': sent to the PC, waiting for the result...'); watchCmd(id, label || name);
+    } catch (e) { toast('Failed: ' + e.message); }
+  }
+  function watchCmd(id, label) {
+    var n = 0, iv = setInterval(async function () {
+      n++; await load(true); var c = ((D && D._commands) || []).filter(function (x) { return x.id === id; })[0];
+      if (c && (c.status === 'done' || c.status === 'failed')) { clearInterval(iv); toast(label + ' ' + (c.status === 'done' ? 'done: ' : 'FAILED: ') + (c.result || '')); render(); }
+      else if (n > 24) { clearInterval(iv); toast(label + ': the PC has not answered yet. It runs commands when the app is open; check the Control tab later.'); }
+    }, 4000);
+  }
+  function openDrawer(email) { DR = email; render(); }
+  function closeDrawer() { DR = null; render(); }
+  function drawerHtml() {
+    var firms = get('firms') || [], f = firms.filter(function (x) { return x.email === DR; })[0]; if (!f) return '';
+    var calls = (get('calls') || []).filter(function (c) { return c.email === DR; })[0], tch = (get('touches') || []).filter(function (t) { return t.firm_email === DR; }).reverse();
+    var ws = !!(((get('meta') || {}).autosend || {}).web_send), blocked = /^(HOLD|EXCLUDED)/i.test(f.hold || '') || f.stop === 'STOP' || !ws, canFirst = !blocked && (f.status || 'Not sent') === 'Not sent', canFU = !blocked && f.fu1 && !f.fu1_sent && !f.replied && !f.reply_date;
+    var statuses = ['Not sent', 'Email sent', 'Replied - REVIEW', 'Meeting set', 'Not interested', 'Bounced'];
+    var tel = calls && String(calls.phone || '').replace(/[^+\d]/g, '');
+    return '<div class="drawer-bg" id="dbg"></div><aside class="drawer"><div class="row"><h2 style="flex:1">' + esc(f.firm) + '</h2><button class="btn ghost" id="dclose">Close</button></div>' +
+      '<div class="muted">' + esc(f.country) + ' · ' + esc(f.segment) + ' · tier ' + esc(f.tier) + ' · planned ' + esc(fmtDay(f.planned)) + (f.sent ? ' · sent ' + esc(f.sent) : '') + '<br>' + esc(f.email) + (f.hold ? '<br>' + esc(f.hold) : '') + (f.notes ? '<br>' + esc(f.notes) : '') + '</div>' +
+      (tel ? '<div class="row"><a class="btn" href="tel:' + esc(tel) + '">Call ' + esc(calls.phone) + '</a>' + (calls.whatsapp ? '<a class="btn ghost" href="https://wa.me/' + esc(String(calls.whatsapp).replace(/[^\d]/g, '')) + '" rel="noopener">WhatsApp</a>' : '') + '</div>' : '') +
+      '<label>Status<select id="dst">' + statuses.map(function (x) { return '<option' + (x === (f.status || 'Not sent') ? ' selected' : '') + '>' + esc(x) + '</option>'; }).join('') + '</select></label>' +
+      '<div class="row"><button class="btn ghost" id="dtest">Test sending gates</button><button class="btn warn" id="dfirst"' + (canFirst ? '' : ' disabled') + '>Send first mail now</button><button class="btn warn" id="dfu"' + (canFU ? '' : ' disabled') + '>Send follow-up now</button></div>' +
+      '<p class="muted">' + (ws ? 'Web sending is ON: a send goes out from info@qinwan-company.com at once and cannot be recalled.' : 'Sending from the web is switched off right now (it is turned on after the first automatic send is confirmed).') + '</p>' + '<h3 style="margin:6px 0 0">Log a call or touch</h3><label>Channel<select id="lch"><option>Call</option><option>LinkedIn</option><option>WhatsApp</option><option>Email reply</option><option>Meeting</option></select></label>' +
+      '<label>Outcome<select id="lo"><option>No answer</option><option>Spoke</option><option>Call booked</option><option>Meeting set</option><option>Not interested</option><option>Wrong number</option><option>Request sent</option><option>Accepted</option><option>Messaged</option><option>Replied</option></select></label>' +
+      '<label>Person<input id="lp" placeholder="Name"></label><label>Notes<textarea id="ln" placeholder="What was said"></textarea></label><label>Next step<input id="lx" placeholder="Next step and date"></label><div><button class="btn" id="lsave">Save touch</button></div>' +
+      '<p class="muted">Call booked, Meeting set and Not interested stop all automated mails to this firm and its group.</p>' +
+      '<h3 style="margin:6px 0 0">Touches (' + tch.length + ')</h3><ul class="list">' + (tch.map(function (t) { return '<li><span>' + esc(t.channel) + ' · ' + esc(t.outcome) + (t.person ? ' · ' + esc(t.person) : '') + (t.notes ? '<br><span class="muted">' + esc(t.notes) + (t.next ? ' → ' + esc(t.next) : '') + '</span>' : '') + '</span><span class="muted">' + esc(t.date) + '</span></li>'; }).join('') || '<li><span class="muted">Nothing logged yet.</span></li>') + '</ul></aside>';
+  }
+  function bindDrawer() {
+    var f = ((get('firms') || []).filter(function (x) { return x.email === DR; })[0]); if (!f) return;
+    var b = function (id, fn) { var e = document.getElementById(id); if (e) e.onclick = fn; };
+    b('dclose', closeDrawer); b('dbg', closeDrawer);
+    var st = document.getElementById('dst'); if (st) st.onchange = function () { cmd('set_firm_status', { email: f.email, status: st.value }, 'Status of ' + f.firm); };
+    b('dtest', function () { cmd('dry_run_gates', { email: f.email, kind: (f.fu1 && !f.fu1_sent) ? 'followup' : 'first' }, 'Gate test for ' + f.firm); });
+    b('dfirst', function () { if (confirm('Send the FIRST mail to ' + f.firm + ' (' + f.email + ') now? It goes out from info@qinwan-company.com and cannot be recalled.')) cmd('send_manual', { email: f.email, kind: 'first' }, 'Send to ' + f.firm); });
+    b('dfu', function () { if (confirm('Send the FOLLOW-UP to ' + f.firm + ' (' + f.email + ') now? It goes out from info@qinwan-company.com and cannot be recalled.')) cmd('send_manual', { email: f.email, kind: 'followup' }, 'Follow-up to ' + f.firm); });
+    b('lsave', function () { cmd('log_touch', { email: f.email, channel: document.getElementById('lch').value, outcome: document.getElementById('lo').value, person: document.getElementById('lp').value, notes: document.getElementById('ln').value, next: document.getElementById('lx').value }, 'Touch for ' + f.firm); });
+  }
+  function controlView() {
+    var meta = get('meta') || {}, a = meta.autosend || {}, cmds = (D && D._commands) || [];
+    return '<div class="grid"><div class="card"><h3>Auto-send</h3><p class="muted">' + (a.paused ? '<span class="tag bad">PAUSED</span> ' + esc(a.pause_reason || '') : a.enabled ? '<span class="tag ok">ON</span> ' + (a.sent_today || 0) + ' of ' + (a.cap || 19) + ' sent today' : '<span class="tag">OFF</span>') + '</p><div class="row">' +
+      '<button class="btn" id="aon">Turn on</button><button class="btn ghost" id="aoff">Turn off (kill switch)</button><button class="btn warn" id="ares">Resume after a pause</button></div><p class="muted">Pauses by itself when bounces pass 3 percent, a block notice arrives, or a mail is not confirmed. Read the reason before resuming.</p></div>' +
+      '<div class="card"><h3>Sending from the web</h3><p class="muted">' + (a.web_send ? '<span class="tag ok">ON</span> Team members can send a first mail or follow-up from a firm’s page (max 30 sends a day, 3 minutes apart).' : '<span class="tag">OFF</span> Send buttons are disabled.') + '</p><div class="row"><button class="btn warn" id="wson">Turn on web sending</button><button class="btn ghost" id="wsoff">Turn off web sending</button></div></div><div class="card"><h3>Tools</h3><div class="row"><button class="btn ghost" id="wf">Run tracking now</button><button class="btn ghost" id="pg">Test the link to the PC</button></div><p class="muted">Commands run on Abdelrahman\'s PC when the app is open. Everything below is logged with your name.</p></div>' +
+      '<div class="card" style="grid-column:1/-1"><h3>Who did what</h3><ul class="list">' + (cmds.slice(0, 25).map(function (c) { return '<li><span><b>' + esc(c.member) + '</b> · ' + esc(c.cmd) + ' <span class="tag ' + (c.status === 'done' ? 'ok' : c.status === 'failed' ? 'bad' : '') + '">' + esc(c.status) + '</span>' + (c.result ? '<br><span class="muted">' + esc(c.result) + '</span>' : '') + '</span><span class="muted">' + esc(fmtAt(c.at)) + '</span></li>'; }).join('') || '<li><span class="muted">No commands yet.</span></li>') + '</ul></div></div>';
   }
   function loginView() {
     $app.innerHTML = '<div class="login"><div class="plate" style="align-self:flex-start"><picture><source srcset="qcc-logo-dark.png" media="(prefers-color-scheme: dark)"><img style="height:44px;width:auto;display:block" src="qcc-logo-light.png" alt="QCC | Qinwan Consultant Company"></picture></div><h2 style="margin:0">QCC Campaign Control</h2><p class="muted">Team view. Open the personal link Abdelrahman sent you, or paste your access key here.</p><input id="k" placeholder="Access key" autocomplete="off"><button class="btn" id="go">Open</button><p class="err" id="e">' + esc(err) + '</p></div>';
@@ -75,48 +135,55 @@ a { color: var(--accent); } .btn { display: inline-block; background: var(--acce
       '<div class="grid"><div class="card"><h3>Auto-send</h3><p class="muted">' + st + '</p><h3 style="margin-top:10px">Next to go</h3><ul class="list">' + nxt + '</ul></div>' +
       '<div class="card"><h3>Today (' + esc(fmtDay(t)) + ')</h3><ul class="list">' + rows + '</ul></div>' +
       '<div class="card"><h3>Mails planned per day</h3><div class="bars" role="img" aria-label="Mails planned per day">' + bars + '</div><div class="axis">' + axis + '</div><p class="muted">Green = all sent. Mirror of the PC at ' + esc(meta.at || '') + '.</p></div>' +
-      '<div class="card"><h3>Latest events</h3><ul class="list">' + ((get('activity') || []).slice(0, 8).map(function (e) { return '<li><span><b>' + esc(e.kind) + '</b> ' + esc(e.firm) + '</span><span class="muted">' + esc((e.at || '').slice(5, 16)) + '</span></li>'; }).join('') || '<li><span class="muted">No sends or replies recorded yet.</span></li>') + '</ul></div></div>';
+      '<div class="card"><h3>Latest events</h3><ul class="list">' + ((get('activity') || []).slice(0, 8).map(function (e) { return '<li><span><b>' + esc(e.kind) + '</b> ' + esc(e.firm) + '</span><span class="muted">' + esc(fmtAt(e.at)) + '</span></li>'; }).join('') || '<li><span class="muted">No sends or replies recorded yet.</span></li>') + '</ul></div></div>';
   }
   function firmsView() {
     var firms = get('firms') || [], q = F.q.toLowerCase();
     var rows = firms.filter(function (f) { return (!q || (f.firm + ' ' + f.email).toLowerCase().indexOf(q) >= 0) && (!F.country || f.country === F.country) && (!F.status || (f.status || 'Not sent') === F.status) && (!F.segment || f.segment === F.segment); });
     function opts(k) { var s = {}; firms.forEach(function (f) { s[f[k] || (k === 'status' ? 'Not sent' : '')] = 1; }); return Object.keys(s).sort().map(function (v) { return '<option>' + esc(v) + '</option>'; }).join(''); }
     return '<div class="card"><div class="bar"><input id="fq" placeholder="Search firm or email" value="' + esc(F.q) + '"><select id="fc"><option value="">All countries</option>' + opts('country') + '</select><select id="fs"><option value="">All statuses</option>' + opts('status') + '</select><select id="fg"><option value="">All segments</option>' + opts('segment') + '</select></div><p class="muted">' + rows.length + ' of ' + firms.length + ' firms</p><div class="tw"><table><thead><tr><th>Firm</th><th>Country</th><th>Segment</th><th>Tier</th><th>Planned</th><th>Status</th></tr></thead><tbody>' +
-      rows.slice(0, 400).map(function (f) { return '<tr><td>' + esc(f.firm) + (f.hold ? '<br><span class="muted">' + esc(String(f.hold).slice(0, 80)) + '</span>' : '') + '</td><td>' + esc(f.country) + '</td><td>' + esc(f.segment) + '</td><td>' + esc(f.tier) + '</td><td class="num">' + esc(fmtDay(f.planned)) + '</td><td>' + tagFor(f.status) + '</td></tr>'; }).join('') + '</tbody></table></div></div>';
+      rows.slice(0, 400).map(function (f) { return '<tr class="click" data-e="' + esc(f.email) + '"><td>' + esc(f.firm) + (f.hold ? '<br><span class="muted">' + esc(String(f.hold).slice(0, 80)) + '</span>' : '') + '</td><td>' + esc(f.country) + '</td><td>' + esc(f.segment) + '</td><td>' + esc(f.tier) + '</td><td class="num">' + esc(fmtDay(f.planned)) + '</td><td>' + tagFor(f.status) + '</td></tr>'; }).join('') + '</tbody></table></div></div>';
   }
   function callsView() {
     var calls = get('calls') || [], q = C.q.toLowerCase();
     var rows = calls.filter(function (c) { return (!q || (c.firm + ' ' + c.country).toLowerCase().indexOf(q) >= 0) && (!C.country || c.country === C.country); });
     var cs = {}; calls.forEach(function (c) { cs[c.country] = 1; });
     return '<div class="card"><div class="bar"><input id="cq" placeholder="Search firm" value="' + esc(C.q) + '"><select id="cc"><option value="">All countries</option>' + Object.keys(cs).sort().map(function (v) { return '<option>' + esc(v) + '</option>'; }).join('') + '</select></div>' +
-      rows.map(function (c) { var tel = String(c.phone || '').replace(/[^+\d]/g, ''), wa = String(c.whatsapp || '').replace(/[^\d]/g, ''); return '<div class="callcard"><div class="l"><b>' + esc(c.firm) + '</b><br><span class="muted">' + esc(c.country) + ' · ' + esc(c.segment) + ' · ' + esc(c.time_zone || '') + ' · ' + esc(c.working_days || '') + '</span></div><div>' + (tel ? '<a class="btn" href="tel:' + esc(tel) + '">' + esc(c.phone) + '</a> ' : '<span class="muted">No number on its site</span> ') + (c.confidence && c.confidence !== 'high' ? '<span class="tag warn">verify first</span> ' : '') + (wa ? '<a class="btn ghost" href="https://wa.me/' + esc(wa) + '" rel="noopener">WhatsApp</a>' : '') + '</div></div>'; }).join('') + '</div>';
+      rows.map(function (c) { var tel = String(c.phone || '').replace(/[^+\d]/g, ''), wa = String(c.whatsapp || '').replace(/[^\d]/g, ''); return '<div class="callcard"><div class="l"><b>' + esc(c.firm) + '</b><br><span class="muted">' + esc(c.country) + ' · ' + esc(c.segment) + ' · ' + esc(c.time_zone || '') + ' · ' + esc(c.working_days || '') + '</span></div><div>' + (tel ? '<a class="btn" href="tel:' + esc(tel) + '">' + esc(c.phone) + '</a> ' : '<span class="muted">No number on its site</span> ') + (c.confidence && c.confidence !== 'high' ? '<span class="tag warn">verify first</span> ' : '') + (wa ? '<a class="btn ghost" href="https://wa.me/' + esc(wa) + '" rel="noopener">WhatsApp</a>' : '') + ' <button class="btn ghost" data-e="' + esc(c.email) + '">Log / open</button></div></div>'; }).join('') + '</div>';
   }
   function peopleView() {
     var ppl = get('people') || [];
-    return '<div class="card"><h3>' + ppl.length + ' managers found on LinkedIn</h3><div class="tw"><table><thead><tr><th>Person</th><th>Firm</th><th>Role</th><th>Status</th></tr></thead><tbody>' + ppl.map(function (p) { var ok = /^https:\/\/([a-z]+\.)?linkedin\.com\//.test(p.url || ''); return '<tr><td>' + (ok ? '<a href="' + esc(p.url) + '" rel="noopener" target="_blank">' + esc(p.person) + '</a>' : esc(p.person)) + '<br><span class="muted">' + esc(p.title) + '</span></td><td>' + esc(p.firm) + '</td><td>' + esc(p.role) + '</td><td>' + esc(p.connection) + '</td></tr>'; }).join('') + '</tbody></table></div></div>';
+    return '<div class="card"><h3>' + ppl.length + ' managers found on LinkedIn</h3><div class="tw"><table><thead><tr><th>Person</th><th>Firm</th><th>Role</th><th>Status</th></tr></thead><tbody>' + ppl.map(function (p) { var ok = /^https:\/\/([a-z]+\.)?linkedin\.com\//.test(p.url || ''); return '<tr><td>' + (ok ? '<a href="' + esc(p.url) + '" rel="noopener" target="_blank">' + esc(p.person) + '</a>' : esc(p.person)) + '<br><span class="muted">' + esc(p.title) + '</span></td><td>' + esc(p.firm) + '</td><td>' + esc(p.role) + '</td><td><select data-pu="' + esc(p.url) + '">' + ['To connect', 'Request sent', 'Connected', 'Messaged', 'Replied', 'Declined', 'Skip'].map(function (x) { return '<option' + (x === p.connection ? ' selected' : '') + '>' + x + '</option>'; }).join('') + '</select></td></tr>'; }).join('') + '</tbody></table></div></div>';
   }
   function activityView() {
     var tch = (get('touches') || []).slice().reverse(), log = get('sendlog') || [];
     return '<div class="grid"><div class="card"><h3>Calls and touches (' + tch.length + ')</h3><ul class="list">' + (tch.map(function (t) { return '<li><span><b>' + esc(t.firm || t.firm_email) + '</b> ' + esc(t.channel) + ' · ' + esc(t.outcome) + (t.person ? ' · ' + esc(t.person) : '') + (t.notes ? '<br><span class="muted">' + esc(t.notes) + (t.next ? ' → ' + esc(t.next) : '') + '</span>' : '') + '</span><span class="muted">' + esc(t.date) + '</span></li>'; }).join('') || '<li><span class="muted">Nothing logged yet.</span></li>') + '</ul></div>' +
-      '<div class="card"><h3>Send log</h3><ul class="list">' + (log.slice(0, 40).map(function (r) { return '<li><span><b>' + esc(r.ev) + '</b> ' + esc(r.firm) + (r.note ? '<br><span class="muted">' + esc(r.note) + '</span>' : '') + '</span><span class="muted">' + esc((r.at || '').slice(5, 16).replace('T', ' ')) + '</span></li>'; }).join('') || '<li><span class="muted">No mails sent yet.</span></li>') + '</ul></div></div>';
+      '<div class="card"><h3>Send log</h3><ul class="list">' + (log.slice(0, 40).map(function (r) { return '<li><span><b>' + esc(r.ev) + '</b> ' + esc(r.firm) + (r.note ? '<br><span class="muted">' + esc(r.note) + '</span>' : '') + '</span><span class="muted">' + esc(fmtAt(r.at)) + '</span></li>'; }).join('') || '<li><span class="muted">No mails sent yet.</span></li>') + '</ul></div></div>';
   }
   function render() {
     if (!D) { loginView(); return; }
     var meta = get('meta') || {}, ageMin = meta.at ? Math.round((Date.now() - new Date(meta.at.replace(' ', 'T')).getTime()) / 60000) : 999;
     var dot = err ? 'off' : ageMin > 8 ? 'warn' : '', stale = ageMin > 8 ? 'PC not updating for ' + ageMin + ' min' : 'Live · PC updated ' + (ageMin < 2 ? 'just now' : ageMin + ' min ago');
-    var tabs = [['overview', 'Overview'], ['firms', 'Firms'], ['calls', 'Calls'], ['people', 'People'], ['activity', 'Activity']];
-    var body = tab === 'firms' ? firmsView() : tab === 'calls' ? callsView() : tab === 'people' ? peopleView() : tab === 'activity' ? activityView() : overview();
+    var tabs = [['overview', 'Overview'], ['firms', 'Firms'], ['calls', 'Calls'], ['people', 'People'], ['activity', 'Activity'], ['control', 'Control']];
+    var body = tab === 'firms' ? firmsView() : tab === 'calls' ? callsView() : tab === 'people' ? peopleView() : tab === 'activity' ? activityView() : tab === 'control' ? controlView() : overview();
     var keep = document.activeElement && document.activeElement.id, selStart = document.activeElement && document.activeElement.selectionStart;
-    $app.innerHTML = '<header><span class="plate"><picture><source srcset="qcc-logo-dark.png" media="(prefers-color-scheme: dark)"><img src="qcc-logo-light.png" alt="QCC | Qinwan Consultant Company"></picture></span><h1>Campaign Control · Team</h1><span class="sp"></span><span class="live"><i class="dot ' + dot + '"></i>' + esc(err || stale) + '</span></header><nav>' + tabs.map(function (t) { return '<button data-t="' + t[0] + '" class="' + (tab === t[0] ? 'on' : '') + '">' + t[1] + '</button>'; }).join('') + '</nav><main>' + body + '<p class="muted">Read-only copy of the campaign data, refreshed from the PC every minute. First mails go out automatically as each firm opens; follow-ups and replies are handled by Abdelrahman.</p></main>';
+    $app.innerHTML = '<header><span class="plate"><picture><source srcset="qcc-logo-dark.png" media="(prefers-color-scheme: dark)"><img src="qcc-logo-light.png" alt="QCC | Qinwan Consultant Company"></picture></span><h1>Campaign Control · Team</h1><span class="sp"></span><span class="me">' + esc(me().member || '') + (me().title ? ' · ' + esc(me().title) : '') + '</span><span class="live"><i class="dot ' + dot + '"></i>' + esc(err || stale) + '</span></header><nav>' + tabs.map(function (t) { return '<button data-t="' + t[0] + '" class="' + (tab === t[0] ? 'on' : '') + '">' + t[1] + '</button>'; }).join('') + '</nav><main>' + body + '<p class="muted">Copy of the campaign data, refreshed from the PC every minute. Changes you make here are sent to Abdelrahman\'s PC and logged with your name. First mails go out automatically as each firm opens.</p></main>' + (DR ? drawerHtml() : '');
     [].forEach.call($app.querySelectorAll('nav button'), function (b) { b.onclick = function () { tab = b.getAttribute('data-t'); render(); window.scrollTo(0, 0); }; });
     var bind = function (id, obj, key, ev) { var e = document.getElementById(id); if (e) e.addEventListener(ev || 'input', function () { obj[key] = e.value; render(); }); };
     bind('fq', F, 'q'); bind('fc', F, 'country', 'change'); bind('fs', F, 'status', 'change'); bind('fg', F, 'segment', 'change'); bind('cq', C, 'q'); bind('cc', C, 'country', 'change');
     ['fc', 'fs', 'fg', 'cc'].forEach(function (id) { var e = document.getElementById(id); if (e) e.value = ({ fc: F.country, fs: F.status, fg: F.segment, cc: C.country })[id]; });
+    [].forEach.call($app.querySelectorAll('tr.click, button[data-e]'), function (r) { r.onclick = function () { openDrawer(r.getAttribute('data-e')); }; });
+    [].forEach.call($app.querySelectorAll('select[data-pu]'), function (sl) { sl.onchange = function () { cmd('set_person_status', { url: sl.getAttribute('data-pu'), status: sl.value }, 'LinkedIn status'); }; });
+    var cb = function (id, fn) { var e = document.getElementById(id); if (e) e.onclick = fn; };
+    cb('aon', function () { cmd('autosend', { action: 'enable' }, 'Turn auto-send on'); }); cb('aoff', function () { cmd('autosend', { action: 'disable' }, 'Turn auto-send off'); }); cb('ares', function () { if (confirm('Resume sending after the pause? Read the reason first.')) cmd('autosend', { action: 'resume' }, 'Resume sending'); });
+    cb('wson', function () { if (confirm('Allow team members to send mails from the web page?')) cmd('autosend', { action: 'websend_on' }, 'Turn on web sending'); }); cb('wsoff', function () { cmd('autosend', { action: 'websend_off' }, 'Turn off web sending'); });
+    cb('wf', function () { cmd('run_workflow', {}, 'Tracking run'); }); cb('pg', function () { cmd('ping', {}, 'Link test'); });
+    if (DR) bindDrawer();
     if (keep) { var e = document.getElementById(keep); if (e) { e.focus(); try { e.setSelectionRange(selStart, selStart); } catch (x) {} } }
   }
   var m = /[#&]k=([^&]+)/.exec(location.hash); if (m) { KEY = decodeURIComponent(m[1]); history.replaceState(null, '', location.pathname); } else { try { KEY = localStorage.getItem('qcc_key') || ''; } catch (e) {} }
   if (KEY) { load(); } else { loginView(); }
-  setInterval(function () { if (KEY && D) load(); }, 45000);
+  setInterval(function () { var a = document.activeElement; if (KEY && D) load(!!(DR || (a && /INPUT|TEXTAREA|SELECT/.test(a.tagName)))); }, 45000);
 })();
 </script>
 </body>
