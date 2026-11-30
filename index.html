@@ -25,7 +25,7 @@ main { max-width: 1180px; margin: 0 auto; padding: 14px; display: flex; flex-dir
 input, select { background: var(--panel); color: var(--fg); border: 1px solid var(--line); border-radius: 8px; padding: 9px 10px; font: inherit; min-height: 40px; max-width: 100%; } .bar { display: flex; gap: 8px; flex-wrap: wrap; }
 .tw { overflow-x: auto; } table { width: 100%; border-collapse: collapse; font-size: 13px; } th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; } th { color: var(--muted); font-weight: 600; white-space: nowrap; } td.num { white-space: nowrap; }
 a { color: var(--accent); } .btn { display: inline-block; background: var(--accent); color: #fff; border: 0; border-radius: 8px; padding: 9px 14px; text-decoration: none; font: inherit; cursor: pointer; min-height: 38px; } .btn.ghost { background: transparent; color: var(--accent); border: 1px solid var(--accent); }
-.wa-icon { display:inline-flex; align-items:center; justify-content:center; width:44px; height:44px; padding:0; vertical-align:middle; } .wa-icon svg { width:21px; height:21px; fill:currentColor; }
+.wa-result { display:inline-flex; flex-wrap:wrap; align-items:center; gap:8px; } .wa-icon { display:inline-flex; align-items:center; justify-content:center; width:44px; height:44px; padding:0; vertical-align:middle; } .wa-icon svg { width:21px; height:21px; fill:currentColor; }
 .login input, .login .btn { width: 100%; } .login { max-width: 460px; margin: 12vh auto; padding: 0 14px; display: flex; flex-direction: column; gap: 12px; } .err { color: var(--bad); }
 .callcard { display: flex; justify-content: space-between; gap: 10px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--line); flex-wrap: wrap; } .callcard:last-child { border: 0; } .callcard .l { min-width: 0; flex: 1 1 200px; }
 .bars { display: flex; align-items: flex-end; gap: 4px; height: 120px; } .bars div { flex: 1 1 0; min-width: 8px; background: var(--c1); border-radius: 3px 3px 0 0; position: relative; } .bars div.sent { background: var(--ok); } .axis { display: flex; gap: 4px; margin-top: 4px; } .axis span { flex: 1 1 0; min-width: 8px; font-size: 9px; color: var(--muted); text-align: center; overflow: hidden; }
@@ -180,7 +180,7 @@ tr.click { cursor: pointer; } tr.click:hover td { background: var(--soft); }
       '<div class="card"><h3>Send log</h3><ul class="list">' + (log.slice(0, 40).map(function (r) { return '<li><span><b>' + esc(r.ev) + '</b> ' + esc(r.firm) + (r.note ? '<br><span class="muted">' + esc(r.note) + '</span>' : '') + '</span><span class="muted">' + esc(fmtAt(r.at)) + '</span></li>'; }).join('') || '<li><span class="muted">No mails sent yet.</span></li>') + '</ul></div></div>';
   }
   // ---- Saudi call leads: kept in their own tables (not in the snapshot), searched and paged on the server, calls logged straight to Supabase with the member's name.
-  var L = { country: '', cat: 'Consultancy', prio: '', status: '', q: '', page: 0, rows: [], total: 0, busy: false, stats: null, id: null, hist: [], T: 0 }, PAGE = 40;
+  var L = { country: '', cat: 'Consultancy', prio: '', status: '', q: '', page: 0, rows: [], total: 0, busy: false, stats: null, id: null, hist: [], T: 0, waMode: false, waMap: null, waSaving: false, waDraft: {}, waLoadSeq: 0 }, PAGE = 40;
   var OUTC = ['No answer', 'Voicemail left', 'Call back later', 'Spoke', 'Call booked', 'Meeting set', 'Send us a mail', 'Not interested', 'Do not call', 'Wrong number'];
   async function rpc(fn, body) {
     var r = await fetch(SB + '/rest/v1/rpc/' + fn, { method: 'POST', headers: { apikey: ANON, Authorization: 'Bearer ' + ANON, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
@@ -189,20 +189,37 @@ tr.click { cursor: pointer; } tr.click:hover td { background: var(--soft); }
     return r.json();
   }
   async function loadLeads(withStats) {
+    var sequence = ++L.waLoadSeq, waMode = L.waMode;
     L.busy = true; if (tab === 'leads') render();
     try {
-      var res = await rpc('qcc_leads_list', { p_key: KEY, p_cat: L.cat, p_prio: L.prio, p_status: L.status, p_q: L.q, p_limit: PAGE, p_offset: L.page * PAGE, p_country: L.country });
-      L.rows = res.rows || []; L.total = res.total || 0;
-      if (withStats !== false) L.stats = await rpc('qcc_leads_stats', { p_key: KEY });
-    } catch (e) { if (e.message !== 'auth') toast('Could not load leads: ' + e.message); }
-    L.busy = false; if (D && tab === 'leads') render();
+      var res = waMode
+        ? await rpc('qcc_wa_queue', { p_key: KEY, p_limit: PAGE, p_offset: L.page * PAGE })
+        : await rpc('qcc_leads_list', { p_key: KEY, p_cat: L.cat, p_prio: L.prio, p_status: L.status, p_q: L.q, p_limit: PAGE, p_offset: L.page * PAGE, p_country: L.country });
+      if (sequence !== L.waLoadSeq) return;
+      var rows = res.rows || [], numbers = [], statuses = null, statusError = false;
+      rows.concat(L.id && L.openRow ? [L.openRow] : []).forEach(function (r) { [r.mobile, r.landline, r.number].forEach(function (v) { var n = whatsappNumber(v, r.country); if (n && numbers.indexOf(n) < 0) numbers.push(n); }); });
+      if (numbers.length) {
+        try {
+          statuses = await rpc('qcc_wa_status', { p_key: KEY, p_numbers: numbers });
+          if (!statuses || typeof statuses !== 'object' || Array.isArray(statuses) || Object.keys(statuses).some(function (n) { return !statuses[n] || ['Unknown', 'Available', 'Unavailable'].indexOf(statuses[n].status) < 0; })) throw new Error('Invalid status response');
+        } catch (e) { if (e.message === 'auth') throw e; statuses = null; statusError = true; }
+      } else statuses = {};
+      if (sequence !== L.waLoadSeq) return;
+      var stats = null;
+      if (withStats !== false) stats = await rpc('qcc_leads_stats', { p_key: KEY });
+      if (sequence !== L.waLoadSeq) return;
+      L.rows = rows; L.total = res.total || 0; L.waMap = statuses;
+      if (stats) L.stats = stats;
+      if (statusError) toast('WhatsApp verification status could not be loaded.');
+    } catch (e) { if (sequence === L.waLoadSeq && e.message !== 'auth') toast('Could not load leads: ' + e.message); }
+    if (sequence === L.waLoadSeq) { L.busy = false; if (D && tab === 'leads') render(); }
   }
   function leadFilterChanged() { L.page = 0; clearTimeout(L.T); L.T = setTimeout(function () { loadLeads(false); }, 350); }
   function leadTag(st) { var c = /^(spoke|call booked|meeting set|send us)/i.test(st) ? 'ok' : /not interested|do not call|wrong number/i.test(st) ? 'bad' : /^to call$/i.test(st) ? '' : 'warn'; return '<span class="tag ' + c + '">' + esc(st || 'To call') + '</span>'; }
   // A direct link only; availability and permission are not inferred from a phone number.
   function whatsappNumber(value, country) {
-    var raw = String(value || '').trim();
-    if (!raw || /[^\d+() .-]/.test(raw)) return '';
+    var raw = String(value || '').replace(/^ +| +$/g, '');
+    if (!raw || !/^\+?[0-9() .-]+$/.test(raw)) return '';
     var digits = raw.replace(/\D/g, '');
     if (digits.slice(0, 2) === '00') digits = digits.slice(2);
     else if (raw.charAt(0) !== '+' && digits.charAt(0) === '0') {
@@ -217,34 +234,71 @@ tr.click { cursor: pointer; } tr.click:hover td { background: var(--soft); }
     if (!number) return '';
     return '<a class="btn ghost wa-icon" href="https://wa.me/' + number + '" target="_blank" rel="noopener noreferrer" aria-label="Open WhatsApp for ' + esc(value) + '" title="Open WhatsApp"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12.04 2a9.94 9.94 0 0 0-8.5 15.1L2 22l5.05-1.33A9.96 9.96 0 1 0 12.04 2zm0 18.1a8.1 8.1 0 0 1-4.13-1.13l-.3-.18-3 .79.8-2.93-.2-.3a8.12 8.12 0 1 1 6.83 3.75zm4.45-6.07c-.24-.12-1.44-.71-1.67-.8-.22-.08-.38-.12-.54.12-.16.24-.62.8-.76.96-.14.16-.28.18-.52.06-.24-.12-1.02-.38-1.95-1.2-.72-.64-1.21-1.43-1.35-1.67-.14-.24-.01-.37.1-.49.11-.11.24-.28.36-.42.12-.14.16-.24.24-.4.08-.16.04-.3-.02-.42-.06-.12-.54-1.32-.74-1.8-.2-.46-.4-.4-.54-.41h-.46c-.16 0-.42.06-.64.3-.22.24-.84.82-.84 2s.86 2.32.98 2.48c.12.16 1.7 2.6 4.12 3.64.57.25 1.02.39 1.37.5.58.18 1.1.15 1.52.09.46-.07 1.44-.59 1.64-1.15.2-.56.2-1.04.14-1.14-.06-.1-.22-.16-.46-.28z"/></svg></a>';
   }
+  // A recorded result is a human observation, never permission to message.
+  function waControl(value, country, leadId, field) {
+    var number = whatsappNumber(value, country);
+    if (!number) return '';
+    if (L.waMap === null) return '<span class="tag warn">WhatsApp status unavailable</span>';
+    var entry = L.waMap[number] || {}, status = entry.status || 'Unknown';
+    var label = status === 'Available' ? 'Available' : status === 'Unavailable' ? 'Unavailable' : 'Unverified';
+    var draft = L.waDraft[number] || '';
+    var date = entry.checked_at ? ' · ' + fmtAt(entry.checked_at) : '';
+    var by = entry.checked_by ? ' · ' + entry.checked_by : '';
+    var tag = '<span class="tag ' + (status === 'Available' ? 'ok' : status === 'Unavailable' ? 'bad' : 'warn') + '">WhatsApp: ' + esc(label) + '</span>';
+    return '<span class="wa-result" data-wa-id="' + esc(leadId) + '" data-wa-field="' + esc(field) + '" data-wa-number="' + esc(number) + '">' + (status !== 'Unavailable' ? whatsappLink(value, country) : '') + tag +
+      '<span class="muted">' + esc(date + by) + '</span> <label class="muted">Record check <select class="wa-select" aria-label="WhatsApp result for ' + esc(value) + '">' +
+      [['', 'Choose result'], ['Available', 'Available'], ['Unavailable', 'Unavailable'], ['Unknown', 'Unverified']].map(function (o) { return '<option value="' + o[0] + '"' + (o[0] === draft ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') +
+      '</select></label> <button type="button" class="btn ghost wa-save"' + (L.waSaving ? ' disabled' : '') + '>Save result</button></span>';
+  }
+  async function saveWaResult(el) {
+    if (L.waSaving) return;
+    var row = el.closest('[data-wa-id]'), select = row && row.querySelector('.wa-select');
+    if (!select || !select.value) { toast('Choose the observed WhatsApp result first.'); return; }
+    var queueAtStart = L.waMode, number = row.getAttribute('data-wa-number'), id = row.getAttribute('data-wa-id'), field = row.getAttribute('data-wa-field'), chosen = select.value;
+    L.waSaving = true; el.disabled = true; el.textContent = 'Saving…';
+    try {
+      await rpc('qcc_wa_set', { p_key: KEY, p_id: id, p_field: field, p_status: chosen });
+      delete L.waDraft[number];
+      // Verification removes a row from the queue. Reset its offset so shifted rows cannot be skipped.
+      if (queueAtStart && L.waMode && chosen !== 'Unknown') L.page = 0;
+      toast('WhatsApp result saved'); await loadLeads(false);
+    } catch (e) { if (e.message !== 'auth') toast('Not saved: ' + e.message); }
+    L.waSaving = false; if (D && tab === 'leads') render();
+  }
   function leadsView() {
     var s = L.stats || { by_cat: {}, by_status: {}, today: {}, recent: [], total_calls: 0 }, tot = 0, called = 0;
     Object.keys(s.by_cat).forEach(function (k) { tot += s.by_cat[k].total; called += s.by_cat[k].called; });
     var bs = s.by_status || {}, today = s.today || {}, tn = 0, tl = Object.keys(today).map(function (k) { tn += today[k]; return esc(k) + ' ' + today[k]; }).join(' · ');
     var kp = '<div class="kpis">' + kpi(tot, 'Leads with a number') + kpi(called, 'Called so far') + kpi(tn, 'Calls today (Saudi date)') + kpi(bs['Spoke'] || 0, 'Spoke') + kpi((bs['Call booked'] || 0) + (bs['Meeting set'] || 0), 'Call or meeting booked') + kpi((bs['Not interested'] || 0) + (bs['Do not call'] || 0), 'Not interested / do not call') + '</div>';
     var sel = function (id, val, items) { return '<select id="' + id + '">' + items.map(function (x) { return '<option value="' + esc(x[0]) + '"' + (x[0] === val ? ' selected' : '') + '>' + esc(x[1]) + '</option>'; }).join('') + '</select>'; };
-    var bar = '<div class="bar">' + '<input id="lq" placeholder="Search company, manager, city or number" value="' + esc(L.q) + '" style="flex:1 1 220px">' +
+    var bar = '<div class="row" style="margin-bottom:10px"><button type="button" class="btn ' + (L.waMode ? 'ghost' : '') + '" id="waall" aria-pressed="' + (!L.waMode) + '">All call leads</button><button type="button" class="btn ' + (L.waMode ? '' : 'ghost') + '" id="waqueue" aria-pressed="' + L.waMode + '">WhatsApp verification queue</button></div><p class="muted">Check one number at a time. Save only an outcome you observed; a link does not establish permission to message.</p>' + (L.waMode ? '<p class="muted">Unverified numbers, prioritized and deduplicated across firms.</p>' : '') + '<div class="bar"' + (L.waMode ? ' style="display:none"' : '') + '>' + '<input id="lq" placeholder="Search company, manager, city or number" value="' + esc(L.q) + '" style="flex:1 1 220px">' +
       sel('lcountry', L.country, [['', 'All countries'], ['Saudi Arabia', 'Saudi Arabia'], ['UAE', 'UAE']]) + sel('lcat', L.cat, [['Consultancy', 'Consultancies'], ['Developer', 'Developers'], ['Contractor', 'Contractors (own template)'], ['', 'All']]) +
       sel('lprio', L.prio, [['', 'All priorities'], ['A', 'A: manager mobile'], ['B', 'B: landline or switchboard'], ['C', 'C: contractors']]) +
       sel('lst', L.status, [['', 'All statuses'], ['To call', 'Still to call'], ['Called', 'Called already']].concat(OUTC.map(function (o) { return [o, o]; }))) + '</div>';
     var rows = L.rows.map(function (r) {
-      var tel = String(r.mobile || '').replace(/[^+\d]/g, '');
-      return '<div class="callcard"><div class="l"><b dir="auto">' + esc(r.owner || r.name) + '</b><br><span class="muted" dir="auto">' + (r.owner ? esc(r.name) : 'Switchboard: ask for design or business development') + (r.country && !L.country ? ' \u00b7 ' + esc(r.country) : '') + ' · ' + esc(r.city || '') + ' · ' + esc(r.cat) + ' · ' + esc(r.prio) + (r.same_n > 1 ? ' · same number on ' + r.same_n + ' firms' : '') + (r.in_campaign ? ' · <b>mailed firm: call after its mail</b>' : '') + '</span>' +
+      var field = L.waMode && r.field ? r.field : (String(r.mobile || '').replace(/\D/g, '') ? 'mobile' : 'landline');
+      var shown = (L.waMode && r.number) || r[field] || '';
+      var tel = String(shown).replace(/[^+\d]/g, '');
+      return '<div class="callcard"><div class="l"><b dir="auto">' + esc(r.owner || r.name) + '</b><br><span class="muted" dir="auto">' + (r.owner ? esc(r.name) : 'Switchboard: ask for design or business development') + (r.country && (L.waMode || !L.country) ? ' \u00b7 ' + esc(r.country) : '') + ' · ' + esc(r.city || '') + ' · ' + esc(r.cat) + ' · ' + esc(r.prio) + (r.same_n > 1 ? ' · same number on ' + r.same_n + ' firms' : '') + (r.in_campaign ? ' · <b>mailed firm: call after its mail</b>' : '') + '</span>' +
         (r.calls > 0 ? '<br><span class="muted">' + leadTag(r.last_outcome) + ' ' + esc(r.last_by || '') + ' · ' + esc(fmtAt(r.last_call)) + (r.last_notes ? ' · ' + esc(String(r.last_notes).slice(0, 120)) : '') + (r.next_action ? ' → ' + esc(r.next_action) : '') + '</span>' : '') + '</div>' +
-        '<div class="row">' + (tel ? '<a class="btn" href="tel:' + esc(tel) + '">' + esc(r.mobile) + '</a>' + whatsappLink(r.mobile, r.country) : (r.landline ? '<a class="btn ghost" href="tel:' + esc(String(r.landline).replace(/[^+\d]/g, '')) + '">' + esc(r.landline) + '</a>' + whatsappLink(r.landline, r.country) : '')) + leadTag(r.status) + '<button class="btn ghost" data-l="' + esc(r.id) + '">Log call</button></div></div>';
+        '<div class="row">' + (tel ? '<a class="btn' + (field === 'landline' ? ' ghost' : '') + '" href="tel:' + esc(tel) + '">' + esc(shown) + '</a>' + waControl(shown, r.country, r.id, field) : '') + leadTag(r.status) + '<button class="btn ghost" data-l="' + esc(r.id) + '">Log call</button></div></div>';
     }).join('') || '<p class="muted">' + (L.busy ? 'Loading…' : 'No leads match.') + '</p>';
     var from = L.total ? L.page * PAGE + 1 : 0, to = Math.min(L.total, (L.page + 1) * PAGE);
-    var pager = '<div class="row" style="justify-content:space-between;margin-top:8px"><span class="muted">' + from + '–' + to + ' of ' + L.total + (L.busy ? ' · loading' : '') + '</span><span class="row"><button class="btn ghost" id="lprev"' + (L.page ? '' : ' disabled') + '>Previous</button><button class="btn ghost" id="lnext"' + (to < L.total ? '' : ' disabled') + '>Next</button></span></div>';
+    var pager = L.waMode
+      ? '<p class="muted">Showing the next ' + L.rows.length + ' of ' + L.total + ' unverified numbers' + (L.busy ? ' · loading' : '') + '. This list refreshes after each result.</p>'
+      : '<div class="row" style="justify-content:space-between;margin-top:8px"><span class="muted">' + from + '–' + to + ' of ' + L.total + (L.busy ? ' · loading' : '') + '</span><span class="row"><button class="btn ghost" id="lprev"' + (L.page ? '' : ' disabled') + '>Previous</button><button class="btn ghost" id="lnext"' + (to < L.total ? '' : ' disabled') + '>Next</button></span></div>';
     var recent = (s.recent || []).slice(0, 15).map(function (c) { return '<li><span><b dir="auto">' + esc(c.name || c.lead_id) + '</b> ' + leadTag(c.outcome) + (c.person ? ' · ' + esc(c.person) : '') + (c.notes ? '<br><span class="muted">' + esc(String(c.notes).slice(0, 140)) + (c.next ? ' → ' + esc(c.next) : '') + '</span>' : '') + '</span><span class="muted">' + esc(c.member) + '<br>' + esc(fmtAt(c.at)) + '</span></li>'; }).join('') || '<li><span class="muted">No calls logged yet.</span></li>';
     return tasksCard() + kp + '<div class="card"><h3>Call leads: Saudi register (manager and direct number) and UAE directory (switchboard)</h3><p class="muted">Called today: ' + (tl || 'nobody yet') + '. Calls are logged straight to the shared list with your name; one owner with several firms is updated on all of them. Register and directory emails are not shown and are never mailed.</p>' + bar + rows + pager + '</div>' +
       '<div class="card"><h3>Latest calls (' + (s.total_calls || 0) + ' logged)</h3><ul class="list">' + recent + '</ul></div>';
   }
   function leadDrawerHtml() {
-    var r = L.rows.filter(function (x) { return x.id === L.id; })[0]; if (!r) return '';
+    var r = L.rows.filter(function (x) { return x.id === L.id; })[0] || (L.openRow && L.openRow.id === L.id ? L.openRow : null); if (!r) return '';
     var tel = String(r.mobile || '').replace(/[^+\d]/g, ''), tl2 = String(r.landline || '').replace(/[^+\d]/g, '');
+    var a = whatsappNumber(r.mobile, r.country), b = whatsappNumber(r.landline, r.country);
+    if (tel && tl2 && ((a && a === b) || tel.replace(/\D/g, '') === tl2.replace(/\D/g, ''))) tl2 = '';
     return '<div class="drawer-bg" id="dbg"></div><aside class="drawer"><div class="row"><h2 style="flex:1" dir="auto">' + esc(r.name) + '</h2><button class="btn ghost" id="dclose">Close</button></div>' +
       '<div class="muted" dir="auto">' + esc(r.country || '') + ' \u00b7 ' + esc(r.owner || 'Switchboard: ask for the head of design or technical, or business development') + '<br>' + esc(r.city || '') + ' · ' + esc(r.cat) + ' · priority ' + esc(r.prio) + (r.activity ? '<br>' + esc(r.activity) : '') + (r.same_n > 1 ? '<br>The same mobile is on ' + r.same_n + ' firms: one call covers all.' : '') + (r.in_campaign ? '<br><b>This firm is in the email campaign: call after its first mail has gone out.</b>' : '') + '</div>' +
-      '<div class="row">' + (tel ? '<a class="btn" href="tel:' + esc(tel) + '">Call ' + esc(r.mobile) + '</a>' + whatsappLink(r.mobile, r.country) : '') + (tl2 ? '<a class="btn ghost" href="tel:' + esc(tl2) + '">' + esc(r.landline) + '</a>' + whatsappLink(r.landline, r.country) : '') + leadTag(r.status) + '</div>' +
+      '<div class="row">' + (tel ? '<a class="btn" href="tel:' + esc(tel) + '">Call ' + esc(r.mobile) + '</a>' + waControl(r.mobile, r.country, r.id, 'mobile') : '') + (tl2 ? '<a class="btn ghost" href="tel:' + esc(tl2) + '">' + esc(r.landline) + '</a>' + waControl(r.landline, r.country, r.id, 'landline') : '') + leadTag(r.status) + '</div>' +
       '<p class="muted">' + (r.country === 'UAE' ? 'The UAE works Monday to Friday (Friday half day). Call 09:00 to 17:00 UAE time (07:00 to 15:00 Cairo), not at prayer times; no calls on 2 and 3 Dec (National Day).' : 'Saudi Arabia works Sunday to Thursday. Call 09:00 to 16:00 Saudi time (08:00 to 15:00 Cairo), not at prayer times.') + '</p><h3 style="margin:6px 0 0">Log this call</h3>' +
       '<label>Outcome<select id="lo2">' + OUTC.map(function (o) { return '<option>' + esc(o) + '</option>'; }).join('') + '</select></label>' +
       '<label>Spoke with<input id="lp2" placeholder="Name and role"></label><label>Feedback / notes<textarea id="ln2" placeholder="What they said"></textarea></label><label>Next step<input id="lx2" placeholder="Next step and date"></label>' +
@@ -282,7 +336,7 @@ tr.click { cursor: pointer; } tr.click:hover td { background: var(--soft); }
     L.saving = false; if (D && L.id) render();
   }
   async function openLead(id) {
-    L.id = id; L.hist = []; L.edit = null; render();
+    L.id = id; L.openRow = L.rows.filter(function (x) { return x.id === id; })[0] || null; L.hist = []; L.edit = null; render();
     try { L.hist = await rpc('qcc_lead_history', { p_key: KEY, p_id: id }); } catch (e) {}
     if (L.id === id) render();
   }
@@ -291,7 +345,7 @@ tr.click { cursor: pointer; } tr.click:hover td { background: var(--soft); }
     var id = L.id, v = function (x) { var e = document.getElementById(x); return e ? e.value : ''; };
     try {
       var r = await rpc('qcc_log_call', { p_key: KEY, p_id: id, p_outcome: v('lo2'), p_person: v('lp2'), p_notes: v('ln2'), p_next: v('lx2') });
-      toast('Call saved by ' + r.member + (r.rows_updated > 1 ? ' (' + r.rows_updated + ' firms share this number)' : '')); L.hist = await rpc('qcc_lead_history', { p_key: KEY, p_id: id }); await loadLeads(true); L.id = null; render();
+      toast('Call saved by ' + r.member + (r.rows_updated > 1 ? ' (' + r.rows_updated + ' firms share this number)' : '')); L.hist = await rpc('qcc_lead_history', { p_key: KEY, p_id: id }); await loadLeads(true); L.id = null; L.openRow = null; render();
     } catch (e) { if (e.message !== 'auth') toast('Not saved: ' + e.message); }
     L.saving = false; if (D && L.id) render();
   }
@@ -402,6 +456,10 @@ tr.click { cursor: pointer; } tr.click:hover td { background: var(--soft); }
     cb('wf', function () { cmd('run_workflow', {}, 'Tracking run'); }); cb('pg', function () { cmd('ping', {}, 'Link test'); });
     var lo = document.getElementById('logout'); if (lo) lo.onclick = function () { if (confirm('Sign out of the QCC team dashboard on this device?')) logout(); };
     var lb = function (id, ev, fn) { var e = document.getElementById(id); if (e) e.addEventListener(ev, fn); };
+    lb('waall', 'click', function () { L.waMode = false; L.page = 0; L.rows = []; L.total = 0; L.waMap = null; loadLeads(false); });
+    lb('waqueue', 'click', function () { L.waMode = true; L.page = 0; L.rows = []; L.total = 0; L.waMap = null; loadLeads(false); });
+    [].forEach.call($app.querySelectorAll('button.wa-save'), function (b) { b.onclick = function () { saveWaResult(b); }; });
+    [].forEach.call($app.querySelectorAll('select.wa-select'), function (sel) { sel.onchange = function () { var row = sel.closest('[data-wa-id]'); L.waDraft[row.getAttribute('data-wa-number')] = sel.value; }; });
     lb('lq', 'input', function () { L.q = document.getElementById('lq').value; leadFilterChanged(); });
     lb('lcountry', 'change', function () { L.country = document.getElementById('lcountry').value; leadFilterChanged(); }); lb('lcat', 'change', function () { L.cat = document.getElementById('lcat').value; leadFilterChanged(); }); lb('lprio', 'change', function () { L.prio = document.getElementById('lprio').value; leadFilterChanged(); }); lb('lst', 'change', function () { L.status = document.getElementById('lst').value; leadFilterChanged(); });
     lb('lprev', 'click', function () { if (L.page > 0) { L.page--; loadLeads(false); window.scrollTo(0, 0); } }); lb('lnext', 'click', function () { L.page++; loadLeads(false); window.scrollTo(0, 0); });
@@ -414,7 +472,7 @@ tr.click { cursor: pointer; } tr.click:hover td { background: var(--soft); }
     lb('lsave2', 'click', saveCall); lb('esave', 'click', editCall); lb('ecancel', 'click', function () { L.edit = null; render(); });
     [].forEach.call($app.querySelectorAll('button[data-ce]'), function (b) { b.onclick = function () { L.edit = +b.getAttribute('data-ce'); render(); }; });
     [].forEach.call($app.querySelectorAll('button[data-cd]'), function (b) { b.onclick = function () { deleteCall(+b.getAttribute('data-cd')); }; });
-    if (L.id) { var cl = function () { L.id = null; L.edit = null; render(); }; lb('dclose', 'click', cl); lb('dbg', 'click', cl); }
+    if (L.id) { var cl = function () { L.id = null; L.openRow = null; L.edit = null; render(); }; lb('dclose', 'click', cl); lb('dbg', 'click', cl); }
     if (DR && !L.id) bindDrawer();
     if (keep) { var e = document.getElementById(keep); if (e) { e.focus(); try { e.setSelectionRange(selStart, selStart); } catch (x) {} } }
   }
