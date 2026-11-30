@@ -57,7 +57,7 @@ tr.click { cursor: pointer; } tr.click:hover td { background: var(--soft); }
       var r = await fetch(SB + '/rest/v1/rpc/qcc_team_snapshot', { method: 'POST', headers: { apikey: ANON, Authorization: 'Bearer ' + ANON, 'Content-Type': 'application/json' }, body: JSON.stringify({ p_key: KEY }) });
       if (r.status === 401 || r.status === 403) { err = 'Your sign-in expired or is not valid. Please sign in again.'; D = null; KEY = ''; try { localStorage.removeItem('qcc_key'); } catch (e) {} render(); return; }
       if (!r.ok) throw new Error('HTTP ' + r.status);
-      D = await r.json(); lastOk = Date.now(); err = ''; try { localStorage.setItem('qcc_key', KEY); } catch (e) {} if (!quiet) render();
+      D = await r.json(); lastOk = Date.now(); err = ''; try { localStorage.setItem('qcc_key', KEY); } catch (e) {} if (!quiet) render(); if (D && D._me && D._me.role === 'admin') loadReplies(true);
     } catch (e) { err = 'Could not reach the server: ' + e.message; render(); }
   }
 
@@ -275,15 +275,60 @@ tr.click { cursor: pointer; } tr.click:hover td { background: var(--soft); }
     } catch (e) { if (e.message !== 'auth') toast('Not saved: ' + e.message); }
     L.saving = false; if (D && L.id) render();
   }
+  // ---- Replies from campaign firms (admins only): read from Outlook on the PC every ~10 minutes, sorted by type, with a step-by-step plan and a suggested answer (text only, nothing is sent from here).
+  var RP = { filter: 'action', rows: [], counts: null, busy: false };
+  function rbadge() { var n = RP.counts ? (RP.counts['new'] || 0) : 0; return n ? ' (' + n + ')' : ''; }
+  async function loadReplies(quiet) {
+    if (!D || !isAdmin()) return;
+    try {
+      var res = await rpc('qcc_replies_list', { p_key: KEY, p_filter: RP.filter, p_limit: 100 });
+      RP.rows = res.rows || []; RP.counts = res.counts || null;
+    } catch (e) { if (e.message !== 'auth' && !quiet) toast('Could not load replies: ' + e.message); }
+    var a = document.activeElement; if (D && (tab === 'replies' || tab === 'overview') && !(quiet && a && /INPUT|TEXTAREA|SELECT/.test(a.tagName))) render();
+  }
+  function urgTag(r) { return r.urgency >= 3 ? '<span class="tag warn">act today</span>' : r.urgency === 2 ? '<span class="tag">needs a decision</span>' : '<span class="tag">no action</span>'; }
+  function rstatTag(st) { return '<span class="tag ' + (st === 'New' ? 'warn' : st === 'Done' || st === 'Replied' ? 'ok' : '') + '">' + esc(st) + '</span>'; }
+  function replyCard(r) {
+    var c = r.contacts || {}, pl = r.plan || {}, bits = [];
+    (c.vendor_emails && c.vendor_emails.length ? c.vendor_emails : c.emails || []).forEach(function (x) { bits.push('email: ' + esc(x)); });
+    (c.phones || []).forEach(function (x) { bits.push('phone: ' + esc(x)); }); (c.urls || []).slice(0, 2).forEach(function (x) { bits.push('link: ' + esc(x)); });
+    if (c.reference) bits.push('reference: ' + esc(c.reference)); if (c.sla) bits.push(esc(c.sla));
+    var sum = String(r.summary || ''), short = sum.length > 600 ? sum.slice(0, 600) + '...' : sum;
+    return '<div class="card" style="display:flex;flex-direction:column;gap:8px"><div class="row" style="justify-content:space-between"><span><b dir="auto">' + esc(r.firm) + '</b> <span class="muted">' + esc(r.country || '') + (r.segment ? ' &middot; ' + esc(r.segment) : '') + '</span></span><span class="muted">' + esc(fmtAt(r.received)) + '</span></div>' +
+      '<div class="row"><span class="tag ' + (r.urgency >= 3 ? 'warn' : '') + '">' + esc(r.label || r.kind) + '</span> ' + urgTag(r) + ' ' + rstatTag(r.status) + (r.handled_by ? ' <span class="muted">' + esc(r.handled_by) + '</span>' : '') + '</div>' +
+      (r.kind === 'meeting' ? '<div class="err"><b>Stop rule: a possible real meeting. Abdelrahman must read this now.</b></div>' : '') + (r.matched ? '' : '<div class="muted">Could not tell which office of the group this is: check before answering.</div>') +
+      '<div class="muted">From ' + esc(r.sender) + ' &middot; ' + esc(r.subject) + '</div>' +
+      '<div dir="auto" style="white-space:pre-wrap;border-left:3px solid var(--line);padding-left:10px">' + esc(short) + '</div>' + (bits.length ? '<div class="muted">' + bits.join(' &middot; ') + ' (shown as text, not links)</div>' : '') +
+      '<div><b>Next steps</b> <span class="muted">owner: ' + esc(pl.who || '') + ' &middot; ' + esc(pl.due || '') + '</span><ol style="margin:4px 0 0;padding-left:20px">' + (pl.steps || []).map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ol></div>' +
+      (r.suggested_reply ? '<details><summary>Suggested answer (text only, nothing is sent from here)</summary><pre style="white-space:pre-wrap;font:inherit;background:var(--soft);padding:10px;border-radius:8px;margin:6px 0">' + esc(r.suggested_reply) + '</pre><button class="btn ghost" data-cp="' + esc(r.id) + '">Copy answer</button></details>' : '') +
+      '<div class="row"><select data-rsel="' + esc(r.id) + '">' + ['New', 'In progress', 'Replied', 'Done', 'Ignore'].map(function (x) { return '<option' + (x === r.status ? ' selected' : '') + '>' + x + '</option>'; }).join('') + '</select><input data-keep id="rn_' + esc(r.id) + '" data-rnote="' + esc(r.id) + '" placeholder="Note" value="' + esc(r.note || '') + '" style="flex:1 1 160px"><button class="btn" data-rs="' + esc(r.id) + '">Save</button></div></div>';
+  }
+  function repliesView() {
+    var c = RP.counts || { 'new': 0, progress: 0, auto: 0, done: 0, all: 0 };
+    var chip = function (k, l, n) { return '<button class="btn ' + (RP.filter === k ? '' : 'ghost') + '" data-rf="' + k + '">' + l + ' (' + n + ')</button>'; };
+    return '<div class="kpis">' + kpi(c['new'], 'New replies') + kpi(c.progress, 'In progress') + kpi(c.auto, 'Automatic replies') + kpi(c.done, 'Handled') + '</div>' +
+      '<div class="card"><h3>Replies from campaign firms</h3><p class="muted">The PC reads replies from campaign-firm addresses from Outlook (read only) about every 10 minutes, sorts them and proposes the next steps from the reply playbook. Nothing is sent and no draft is created from here: answers are text for you to copy. Visible to admins only.</p><div class="row">' +
+      chip('action', 'Needs action', c['new'] + c.progress) + chip('auto', 'Automatic', c.auto) + chip('done', 'Handled', c.done) + chip('all', 'All', c.all) + '</div></div>' +
+      (RP.rows.map(replyCard).join('') || '<div class="card"><p class="muted">' + (RP.counts ? 'Nothing here.' : 'Loading...') + '</p></div>');
+  }
+  function repliesBanner() {
+    var todo = RP.rows.filter(function (r) { return (r.status === 'New' || r.status === 'In progress') && r.urgency >= 2; }); if (!todo.length) return '';
+    return '<div class="card" style="border-left:4px solid var(--warn)"><h3>Replies waiting for you (' + todo.length + ')</h3><ul class="list">' + todo.slice(0, 4).map(function (r) { return '<li><span><b dir="auto">' + esc(r.firm) + '</b> ' + esc(r.label) + '<br><span class="muted">' + esc((r.plan && r.plan.steps && r.plan.steps[0]) || '') + '</span></span><span class="muted">' + esc(fmtAt(r.received)) + '</span></li>'; }).join('') + '</ul><button class="btn" data-t2="replies">Open Replies</button></div>';
+  }
+  function copyText(t) { try { navigator.clipboard.writeText(t).then(function () { toast('Answer copied'); }, function () { toast('Copy not allowed here: select the text and copy'); }); } catch (e) { toast('Copy not allowed here: select the text and copy'); } }
+  async function saveReply(id) {
+    var st = document.querySelector('select[data-rsel="' + id + '"]'), nt = document.querySelector('input[data-rnote="' + id + '"]');
+    try { await rpc('qcc_reply_set', { p_key: KEY, p_id: id, p_status: st.value, p_note: nt.value }); toast('Saved'); await loadReplies(false); } catch (e) { if (e.message !== 'auth') toast('Not saved: ' + e.message); }
+  }
   function render() {
     if (!D) { loginView(); return; }
     var meta = get('meta') || {}, ageMin = meta.at ? Math.round((Date.now() - new Date(meta.at.replace(' ', 'T')).getTime()) / 60000) : 999;
     var dot = err ? 'off' : ageMin > 8 ? 'warn' : '', stale = ageMin > 8 ? 'PC not updating for ' + ageMin + ' min' : 'Live · PC updated ' + (ageMin < 2 ? 'just now' : ageMin + ' min ago');
-    var tabs = [['overview', 'Overview'], ['firms', 'Firms'], ['calls', 'Calls'], ['leads', 'Call leads'], ['people', 'People'], ['activity', 'Activity'], ['control', 'Control']];
-    if (!isAdmin()) { tabs = tabs.filter(function (t) { return t[0] !== 'control'; }); if (tab === 'control') tab = 'overview'; }
+    var tabs = [['overview', 'Overview'], ['replies', 'Replies' + rbadge()], ['firms', 'Firms'], ['calls', 'Calls'], ['leads', 'Call leads'], ['people', 'People'], ['activity', 'Activity'], ['control', 'Control']];
+    if (!isAdmin()) { tabs = tabs.filter(function (t) { return t[0] !== 'control' && t[0] !== 'replies'; }); if (tab === 'control' || tab === 'replies') tab = 'overview'; }
     if (isCaller()) { tabs = [['leads', 'Call leads']]; tab = 'leads'; if (!L.init) { L.init = true; L.country = 'Saudi Arabia'; L.cat = 'Consultancy'; L.prio = 'A'; setTimeout(function () { loadLeads(true); }, 0); } }
-    var body = tab === 'firms' ? firmsView() : tab === 'calls' ? callsView() : tab === 'leads' ? leadsView() : tab === 'people' ? peopleView() : tab === 'activity' ? activityView() : tab === 'control' ? controlView() : overview();
-    var fv = {}; ['lo2', 'lp2', 'ln2', 'lx2', 'eo', 'ep', 'en', 'ex'].forEach(function (id) { var e = document.getElementById(id); if (e) fv[id] = e.value; });
+    var body = tab === 'replies' && isAdmin() ? repliesView() : tab === 'firms' ? firmsView() : tab === 'calls' ? callsView() : tab === 'leads' ? leadsView() : tab === 'people' ? peopleView() : tab === 'activity' ? activityView() : tab === 'control' ? controlView() : ((tab === 'overview' && isAdmin() ? repliesBanner() : '') + overview());
+    var fv = {}; ['lo2', 'lp2', 'ln2', 'lx2', 'eo', 'ep', 'en', 'ex'].forEach(function (id) { var e = document.getElementById(id); if (e) fv[id] = e.value; }); [].forEach.call(document.querySelectorAll('[data-keep]'), function (e) { if (e.id) fv[e.id] = e.value; });
     var keep = document.activeElement && document.activeElement.id, selStart = document.activeElement && document.activeElement.selectionStart;
     $app.innerHTML = '<header><span class="plate"><picture><source srcset="qcc-logo-dark.png" media="(prefers-color-scheme: dark)"><img src="qcc-logo-light.png" alt="QCC | Qinwan Consultant Company"></picture></span><h1>Campaign Control · Team</h1><span class="sp"></span><span class="me">' + esc(me().member || '') + (me().title ? ' · ' + esc(me().title) : '') + '</span><button class="btn ghost" id="logout" style="padding:6px 12px;min-height:32px">Sign out</button><span class="live"><i class="dot ' + dot + '"></i>' + esc(err || stale) + '</span></header><nav>' + tabs.map(function (t) { return '<button data-t="' + t[0] + '" class="' + (tab === t[0] ? 'on' : '') + '">' + t[1] + '</button>'; }).join('') + '</nav><main>' + body + '' + (isCaller() ? '<p class="muted">Every call you save here is recorded with your name and is visible to the whole team.</p>' : '<p class="muted">Copy of the campaign data, refreshed from the PC every minute. Changes you make here are sent to Abdelrahman\'s PC and logged with your name. First mails go out automatically as each firm opens.</p>') + '</main>' + (L.id ? leadDrawerHtml() : DR ? drawerHtml() : '');
     Object.keys(fv).forEach(function (id) { var e = document.getElementById(id); if (e) e.value = fv[id]; });
@@ -292,7 +337,7 @@ tr.click { cursor: pointer; } tr.click:hover td { background: var(--soft); }
       var e2 = document.getElementById('dtest'); if (e2) { var rw = e2.parentNode, pp = rw.nextElementSibling; if (pp && pp.tagName === 'P') pp.remove(); rw.remove(); }
       [].forEach.call($app.querySelectorAll('select[data-pu]'), function (x) { x.disabled = true; });
     }
-    [].forEach.call($app.querySelectorAll('nav button'), function (b) { b.onclick = function () { tab = b.getAttribute('data-t'); render(); window.scrollTo(0, 0); if (tab === 'leads' && !L.stats) loadLeads(true); }; });
+    [].forEach.call($app.querySelectorAll('nav button'), function (b) { b.onclick = function () { tab = b.getAttribute('data-t'); render(); window.scrollTo(0, 0); if (tab === 'leads' && !L.stats) loadLeads(true); if (tab === 'replies') loadReplies(false); }; });
     var bind = function (id, obj, key, ev) { var e = document.getElementById(id); if (e) e.addEventListener(ev || 'input', function () { obj[key] = e.value; render(); }); };
     bind('fq', F, 'q'); bind('fc', F, 'country', 'change'); bind('fs', F, 'status', 'change'); bind('fg', F, 'segment', 'change'); bind('cq', C, 'q'); bind('cc', C, 'country', 'change');
     ['fc', 'fs', 'fg', 'cc'].forEach(function (id) { var e = document.getElementById(id); if (e) e.value = ({ fc: F.country, fs: F.status, fg: F.segment, cc: C.country })[id]; });
@@ -308,6 +353,10 @@ tr.click { cursor: pointer; } tr.click:hover td { background: var(--soft); }
     lb('lcountry', 'change', function () { L.country = document.getElementById('lcountry').value; leadFilterChanged(); }); lb('lcat', 'change', function () { L.cat = document.getElementById('lcat').value; leadFilterChanged(); }); lb('lprio', 'change', function () { L.prio = document.getElementById('lprio').value; leadFilterChanged(); }); lb('lst', 'change', function () { L.status = document.getElementById('lst').value; leadFilterChanged(); });
     lb('lprev', 'click', function () { if (L.page > 0) { L.page--; loadLeads(false); window.scrollTo(0, 0); } }); lb('lnext', 'click', function () { L.page++; loadLeads(false); window.scrollTo(0, 0); });
     [].forEach.call($app.querySelectorAll('button[data-l]'), function (b) { b.onclick = function () { openLead(b.getAttribute('data-l')); }; });
+    [].forEach.call($app.querySelectorAll('button[data-rf]'), function (b) { b.onclick = function () { RP.filter = b.getAttribute('data-rf'); loadReplies(false); }; });
+    [].forEach.call($app.querySelectorAll('button[data-rs]'), function (b) { b.onclick = function () { saveReply(b.getAttribute('data-rs')); }; });
+    [].forEach.call($app.querySelectorAll('button[data-cp]'), function (b) { b.onclick = function () { var r = RP.rows.filter(function (x) { return x.id === b.getAttribute('data-cp'); })[0]; if (r) copyText(r.suggested_reply); }; });
+    [].forEach.call($app.querySelectorAll('button[data-t2]'), function (b) { b.onclick = function () { tab = b.getAttribute('data-t2'); render(); window.scrollTo(0, 0); }; });
     lb('lsave2', 'click', saveCall); lb('esave', 'click', editCall); lb('ecancel', 'click', function () { L.edit = null; render(); });
     [].forEach.call($app.querySelectorAll('button[data-ce]'), function (b) { b.onclick = function () { L.edit = +b.getAttribute('data-ce'); render(); }; });
     [].forEach.call($app.querySelectorAll('button[data-cd]'), function (b) { b.onclick = function () { deleteCall(+b.getAttribute('data-cd')); }; });
