@@ -12,7 +12,7 @@
 * { box-sizing: border-box; } html, body { margin: 0; }
 body { background: var(--bg); color: var(--fg); font: 14px/1.5 "Segoe UI", system-ui, -apple-system, sans-serif; -webkit-font-smoothing: antialiased; }
 header { position: sticky; top: 0; z-index: 10; background: var(--panel); border-bottom: 1px solid var(--line); padding: 8px 14px; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
-header .plate { display: block; } header img { height: 30px; width: auto; display: block; }
+header .plate { display: block; background: #fff; border-radius: 7px; padding: 5px 7px; } header img { height: 34px; width: auto; display: block; }
 header h1 { font-size: 15px; margin: 0; font-weight: 650; } header .sp { flex: 1; }
 .live { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); } .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--ok); } .dot.off { background: var(--bad); } .dot.warn { background: var(--warn); }
 nav { display: flex; gap: 6px; padding: 10px 14px 0; overflow-x: auto; } nav button { flex: 0 0 auto; background: var(--panel); color: var(--fg); border: 1px solid var(--line); border-radius: 999px; padding: 8px 14px; font: inherit; cursor: pointer; min-height: 38px; } nav button.on { background: var(--fg); color: var(--bg); border-color: var(--fg); }
@@ -123,7 +123,7 @@ tr.click { cursor: pointer; } tr.click:hover td { background: var(--soft); }
     render();
   }
   function loginView() {
-    var pic = '<picture><source srcset="qcc-logo-dark.png" media="(prefers-color-scheme: dark)"><img style="height:44px;width:auto;display:block" src="qcc-logo-light.png" alt="QCC | Qinwan Consultant Company"></picture>';
+    var pic = '<span style="display:inline-block;background:#fff;padding:10px;border-radius:8px"><img style="height:44px;width:auto;display:block;max-width:100%" src="qcc-logo-light.png" alt="QCC | Qinwan Consultant Company"></span>';
     $app.innerHTML = '<div class="login"><div class="plate" style="align-self:flex-start">' + pic + '</div><h2 style="margin:0">QCC Campaign Control</h2><p class="muted">Team sign-in. Type your name and your 6-digit PIN.</p><input id="nm" placeholder="Your name (for example Mostafa)" autocomplete="username"><input id="pn" placeholder="PIN" inputmode="numeric" maxlength="6" type="password" autocomplete="current-password"><button class="btn" id="go">Sign in</button><p class="err" id="e">' + esc(err) + '</p><p class="muted">Locked out after 5 wrong tries for 15 minutes. Forgot your PIN? Ask Abdelrahman.</p></div>';
     var go = async function () {
       var nm = document.getElementById('nm').value.trim(), pn = document.getElementById('pn').value.trim(); if (!nm || !pn) return;
@@ -180,7 +180,7 @@ tr.click { cursor: pointer; } tr.click:hover td { background: var(--soft); }
       '<div class="card"><h3>Send log</h3><ul class="list">' + (log.slice(0, 40).map(function (r) { return '<li><span><b>' + esc(r.ev) + '</b> ' + esc(r.firm) + (r.note ? '<br><span class="muted">' + esc(r.note) + '</span>' : '') + '</span><span class="muted">' + esc(fmtAt(r.at)) + '</span></li>'; }).join('') || '<li><span class="muted">No mails sent yet.</span></li>') + '</ul></div></div>';
   }
   // ---- Saudi call leads: kept in their own tables (not in the snapshot), searched and paged on the server, calls logged straight to Supabase with the member's name.
-  var L = { country: '', cat: 'Consultancy', prio: '', status: '', q: '', page: 0, rows: [], total: 0, busy: false, stats: null, id: null, hist: [], T: 0, waMode: false, waMap: null, waSaving: false, waDraft: {}, waLoadSeq: 0 }, PAGE = 40;
+  var L = { country: '', cat: 'Consultancy', prio: '', status: '', q: '', page: 0, rows: [], total: 0, busy: false, stats: null, id: null, hist: [], T: 0, waMode: false, waMap: null, waSaving: false, waCounts: null, waDraft: {}, waLoadSeq: 0 }, PAGE = 40;
   var OUTC = ['No answer', 'Voicemail left', 'Call back later', 'Spoke', 'Call booked', 'Meeting set', 'Send us a mail', 'Not interested', 'Do not call', 'Wrong number'];
   async function rpc(fn, body) {
     var r = await fetch(SB + '/rest/v1/rpc/' + fn, { method: 'POST', headers: { apikey: ANON, Authorization: 'Bearer ' + ANON, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
@@ -205,10 +205,13 @@ tr.click { cursor: pointer; } tr.click:hover td { background: var(--soft); }
         } catch (e) { if (e.message === 'auth') throw e; statuses = null; statusError = true; }
       } else statuses = {};
       if (sequence !== L.waLoadSeq) return;
+      var waCounts = null;
+      try { waCounts = await rpc('qcc_wa_counts', { p_key: KEY }); } catch (e) { if (e.message === 'auth') throw e; }
+      if (sequence !== L.waLoadSeq) return;
       var stats = null;
       if (withStats !== false) stats = await rpc('qcc_leads_stats', { p_key: KEY });
       if (sequence !== L.waLoadSeq) return;
-      L.rows = rows; L.total = res.total || 0; L.waMap = statuses;
+      L.rows = rows; L.total = res.total || 0; L.waMap = statuses; L.waCounts = waCounts;
       if (stats) L.stats = stats;
       if (statusError) toast('WhatsApp verification status could not be loaded.');
     } catch (e) { if (sequence === L.waLoadSeq && e.message !== 'auth') toast('Could not load leads: ' + e.message); }
@@ -269,6 +272,8 @@ tr.click { cursor: pointer; } tr.click:hover td { background: var(--soft); }
     var s = L.stats || { by_cat: {}, by_status: {}, today: {}, recent: [], total_calls: 0 }, tot = 0, called = 0;
     Object.keys(s.by_cat).forEach(function (k) { tot += s.by_cat[k].total; called += s.by_cat[k].called; });
     var bs = s.by_status || {}, today = s.today || {}, tn = 0, tl = Object.keys(today).map(function (k) { tn += today[k]; return esc(k) + ' ' + today[k]; }).join(' · ');
+    var wc = L.waCounts;
+    var waSummary = '<div class="card"><h3>WhatsApp verification</h3><p class="muted">Distinct supported Saudi and UAE numbers across all call leads; shared numbers count once.</p>' + (wc ? '<div class="kpis">' + kpi(wc.available, 'Available') + kpi(wc.unavailable, 'Unavailable') + kpi(wc.unverified, 'Unverified') + '</div>' : '<p class="muted">Counts unavailable or loading.</p>') + '</div>';
     var kp = '<div class="kpis">' + kpi(tot, 'Leads with a number') + kpi(called, 'Called so far') + kpi(tn, 'Calls today (Saudi date)') + kpi(bs['Spoke'] || 0, 'Spoke') + kpi((bs['Call booked'] || 0) + (bs['Meeting set'] || 0), 'Call or meeting booked') + kpi((bs['Not interested'] || 0) + (bs['Do not call'] || 0), 'Not interested / do not call') + '</div>';
     var sel = function (id, val, items) { return '<select id="' + id + '">' + items.map(function (x) { return '<option value="' + esc(x[0]) + '"' + (x[0] === val ? ' selected' : '') + '>' + esc(x[1]) + '</option>'; }).join('') + '</select>'; };
     var bar = '<div class="row" style="margin-bottom:10px"><button type="button" class="btn ' + (L.waMode ? 'ghost' : '') + '" id="waall" aria-pressed="' + (!L.waMode) + '">All call leads</button><button type="button" class="btn ' + (L.waMode ? '' : 'ghost') + '" id="waqueue" aria-pressed="' + L.waMode + '">WhatsApp verification queue</button></div><p class="muted">Check one number at a time. Save only an outcome you observed; a link does not establish permission to message.</p>' + (L.waMode ? '<p class="muted">Unverified numbers, prioritized and deduplicated across firms.</p>' : '') + '<div class="bar"' + (L.waMode ? ' style="display:none"' : '') + '>' + '<input id="lq" placeholder="Search company, manager, city or number" value="' + esc(L.q) + '" style="flex:1 1 220px">' +
@@ -288,7 +293,7 @@ tr.click { cursor: pointer; } tr.click:hover td { background: var(--soft); }
       ? '<p class="muted">Showing the next ' + L.rows.length + ' of ' + L.total + ' unverified numbers' + (L.busy ? ' · loading' : '') + '. This list refreshes after each result.</p>'
       : '<div class="row" style="justify-content:space-between;margin-top:8px"><span class="muted">' + from + '–' + to + ' of ' + L.total + (L.busy ? ' · loading' : '') + '</span><span class="row"><button class="btn ghost" id="lprev"' + (L.page ? '' : ' disabled') + '>Previous</button><button class="btn ghost" id="lnext"' + (to < L.total ? '' : ' disabled') + '>Next</button></span></div>';
     var recent = (s.recent || []).slice(0, 15).map(function (c) { return '<li><span><b dir="auto">' + esc(c.name || c.lead_id) + '</b> ' + leadTag(c.outcome) + (c.person ? ' · ' + esc(c.person) : '') + (c.notes ? '<br><span class="muted">' + esc(String(c.notes).slice(0, 140)) + (c.next ? ' → ' + esc(c.next) : '') + '</span>' : '') + '</span><span class="muted">' + esc(c.member) + '<br>' + esc(fmtAt(c.at)) + '</span></li>'; }).join('') || '<li><span class="muted">No calls logged yet.</span></li>';
-    return tasksCard() + kp + '<div class="card"><h3>Call leads: Saudi register (manager and direct number) and UAE directory (switchboard)</h3><p class="muted">Called today: ' + (tl || 'nobody yet') + '. Calls are logged straight to the shared list with your name; one owner with several firms is updated on all of them. Register and directory emails are not shown and are never mailed.</p>' + bar + rows + pager + '</div>' +
+    return tasksCard() + waSummary + kp + '<div class="card"><h3>Call leads: Saudi register (manager and direct number) and UAE directory (switchboard)</h3><p class="muted">Called today: ' + (tl || 'nobody yet') + '. Calls are logged straight to the shared list with your name; one owner with several firms is updated on all of them. Register and directory emails are not shown and are never mailed.</p>' + bar + rows + pager + '</div>' +
       '<div class="card"><h3>Latest calls (' + (s.total_calls || 0) + ' logged)</h3><ul class="list">' + recent + '</ul></div>';
   }
   function leadDrawerHtml() {
@@ -437,7 +442,7 @@ tr.click { cursor: pointer; } tr.click:hover td { background: var(--soft); }
     var body = tab === 'replies' && hasMail() ? repliesView() : tab === 'firms' ? firmsView() : tab === 'calls' ? callsView() : tab === 'leads' ? leadsView() : tab === 'people' ? peopleView() : tab === 'activity' ? activityView() : tab === 'control' ? controlView() : ((tab === 'overview' && hasMail() ? repliesBanner() : '') + overview());
     var fv = {}; ['lo2', 'lp2', 'ln2', 'lx2', 'eo', 'ep', 'en', 'ex'].forEach(function (id) { var e = document.getElementById(id); if (e) fv[id] = e.value; }); [].forEach.call(document.querySelectorAll('[data-keep]'), function (e) { if (e.id) fv[e.id] = e.value; });
     var keep = document.activeElement && document.activeElement.id, selStart = document.activeElement && document.activeElement.selectionStart;
-    $app.innerHTML = '<header><span class="plate"><picture><source srcset="qcc-logo-dark.png" media="(prefers-color-scheme: dark)"><img src="qcc-logo-light.png" alt="QCC | Qinwan Consultant Company"></picture></span><h1>Campaign Control · Team</h1><span class="sp"></span><span class="me">' + esc(me().member || '') + (me().title ? ' · ' + esc(me().title) : '') + '</span><button class="btn ghost" id="logout" style="padding:6px 12px;min-height:32px">Sign out</button><span class="live"><i class="dot ' + dot + '"></i>' + esc(err || stale) + '</span></header><nav>' + tabs.map(function (t) { return '<button data-t="' + t[0] + '" class="' + (tab === t[0] ? 'on' : '') + '">' + t[1] + '</button>'; }).join('') + '</nav><main>' + body + '' + (isCaller() ? '<p class="muted">Every call you save here is recorded with your name and is visible to the whole team.</p>' : '<p class="muted">Copy of the campaign data, refreshed from the PC every minute. Changes you make here are sent to Abdelrahman\'s PC and logged with your name. First mails go out automatically as each firm opens.</p>') + '</main>' + (L.id ? leadDrawerHtml() : DR ? drawerHtml() : '');
+    $app.innerHTML = '<header><span class="plate"><img src="qcc-logo-light.png" alt="QCC | Qinwan Consultant Company"></span><h1>Campaign Control · Team</h1><span class="sp"></span><span class="me">' + esc(me().member || '') + (me().title ? ' · ' + esc(me().title) : '') + '</span><button class="btn ghost" id="logout" style="padding:6px 12px;min-height:32px">Sign out</button><span class="live"><i class="dot ' + dot + '"></i>' + esc(err || stale) + '</span></header><nav>' + tabs.map(function (t) { return '<button data-t="' + t[0] + '" class="' + (tab === t[0] ? 'on' : '') + '">' + t[1] + '</button>'; }).join('') + '</nav><main>' + body + '' + (isCaller() ? '<p class="muted">Every call you save here is recorded with your name and is visible to the whole team.</p>' : '<p class="muted">Copy of the campaign data, refreshed from the PC every minute. Changes you make here are sent to Abdelrahman\'s PC and logged with your name. First mails go out automatically as each firm opens.</p>') + '</main>' + (L.id ? leadDrawerHtml() : DR ? drawerHtml() : '');
     Object.keys(fv).forEach(function (id) { var e = document.getElementById(id); if (e) e.value = fv[id]; });
     if (!isAdmin()) {
       var e1 = document.getElementById('dst'); if (e1 && e1.parentNode) e1.parentNode.remove();
