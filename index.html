@@ -109,6 +109,20 @@ header { box-shadow:0 1px 0 #77889916,0 5px 24px #061a2e0b; } main { gap:20px; }
 .segment-row { display:grid; grid-template-columns:minmax(90px,1fr) minmax(70px,2fr) auto; gap:10px; align-items:center; margin:12px 0; font-size:12px; }.segment-row b { font-variant-numeric:tabular-nums; }
 @media(max-width:650px) { .smart-strip { grid-template-columns:repeat(2,minmax(0,1fr)); } .analytics-head { flex-wrap:wrap; }.hero { padding:22px; } }
 
+
+/* QCC navigation */
+header .plate { background:transparent; padding:4px 0; } header .plate img { height:25px; width:auto; }
+.qcc-nav-brand { display:flex; align-items:center; gap:11px; padding:12px 10px 18px; margin:0 0 13px; border-bottom:1px solid #ffffff20; }
+.qcc-nav-brand img { display:block; width:156px; max-width:100%; height:auto; filter:drop-shadow(0 1px 1px #ffffff33); }
+.qcc-nav-caption { color:#95abc1; font-size:10px; font-weight:700; letter-spacing:.13em; text-transform:uppercase; padding:15px 13px 7px; }
+nav button { display:flex; align-items:center; gap:12px; position:relative; }
+nav button .nav-icon { width:19px; height:19px; flex:0 0 19px; color:#a9bfd5; }
+nav button .nav-text { flex:1; min-width:0; }
+nav button.on .nav-icon { color:#c1e5ff; }
+nav button.on:after { content:""; position:absolute; right:12px; width:6px; height:6px; border-radius:50%; background:#91d8ff; }
+@media(min-width:861px) { nav:before { content:none; display:none; } nav { padding:14px 12px 18px; gap:3px; } nav button { min-height:44px; padding:10px 14px; } }
+@media(max-width:860px) { .qcc-nav-brand,.qcc-nav-caption { display:none; } nav { gap:6px; } nav button { gap:7px; white-space:nowrap; } nav button .nav-icon { width:16px; height:16px; flex-basis:16px; } nav button.on:after { display:none; } nav button.on .nav-icon { color:inherit; } }
+
 </style>
 </head>
 <body>
@@ -527,6 +541,10 @@ header { box-shadow:0 1px 0 #77889916,0 5px 24px #061a2e0b; } main { gap:20px; }
     catch (e) { if (e.message !== 'auth') toast('Not saved: ' + e.message); }
     L.saving = false;
   }
+  function navIcon(name) {
+    var paths = {overview:'<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',replies:'<path d="M3 5h18v14H3z"/><path d="m3 6 9 7 9-7"/>',firms:'<path d="M4 21V5l8-2v18M12 9l8-2v14M2 21h20M7 8h2M7 12h2M7 16h2M15 11h2M15 15h2"/>',calls:'<path d="M6 3 4 5c-1 1 0 5 4 9s8 5 9 4l3-3-4-3-2 2c-2-1-4-3-5-5l2-2z"/>',leads:'<path d="M4 4h16v16H4zM8 9h8M8 13h8M8 17h5"/>',people:'<circle cx="9" cy="8" r="3"/><path d="M3 20v-2a6 6 0 0 1 12 0v2zM16 5a3 3 0 0 1 0 6M17 14a5 5 0 0 1 4 5v1"/>',activity:'<path d="M3 12h4l2-6 4 12 2-6h6"/>',control:'<path d="M4 6h16M4 12h16M4 18h16"/><circle cx="9" cy="6" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="8" cy="18" r="2"/>'};
+    return '<svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (paths[name] || paths.overview) + '</svg>';
+  }
   function render() {
     if (!D) { loginView(); return; }
     var meta = get('meta') || {}, ageMin = meta.at ? Math.round((Date.now() - new Date(meta.at.replace(' ', 'T')).getTime()) / 60000) : 999;
@@ -538,7 +556,7 @@ header { box-shadow:0 1px 0 #77889916,0 5px 24px #061a2e0b; } main { gap:20px; }
     var body = tab === 'replies' && hasMail() ? repliesView() : tab === 'firms' ? firmsView() : tab === 'calls' ? callsView() : tab === 'leads' ? leadsView() : tab === 'people' ? peopleView() : tab === 'activity' ? activityView() : tab === 'control' ? controlView() : ((tab === 'overview' && hasMail() ? repliesBanner() : '') + overview());
     var fv = {}; ['lo2', 'lp2', 'ln2', 'lx2', 'eo', 'ep', 'en', 'ex'].forEach(function (id) { var e = document.getElementById(id); if (e) fv[id] = e.value; }); [].forEach.call(document.querySelectorAll('[data-keep]'), function (e) { if (e.id) fv[e.id] = e.value; });
     var keep = document.activeElement && document.activeElement.id, selStart = document.activeElement && document.activeElement.selectionStart;
-    $app.innerHTML = '<header><span class="plate"><img src="qcc-logo-light.png" alt="QCC | Qinwan Consultant Company"></span><h1>Campaign Control · Team</h1><span class="sp"></span><span class="me">' + esc(me().member || '') + (me().title ? ' · ' + esc(me().title) : '') + '</span><button class="btn ghost" id="logout" style="padding:6px 12px;min-height:32px">Sign out</button><span class="live"><i class="dot ' + dot + '"></i>' + esc(err || stale) + '</span></header><nav>' + tabs.map(function (t) { return '<button data-t="' + t[0] + '" class="' + (tab === t[0] ? 'on' : '') + '">' + t[1] + '</button>'; }).join('') + '</nav><main>' + body + '' + (isCaller() ? '<p class="muted">Every call you save here is recorded with your name and is visible to the whole team.</p>' : '<p class="muted">Copy of the campaign data, refreshed from the PC every minute. Changes you make here are sent to Abdelrahman\'s PC and logged with your name. First mails go out automatically as each firm opens.</p>') + '</main>' + (L.id ? leadDrawerHtml() : DR ? drawerHtml() : '');
+    $app.innerHTML = '<header><span class="plate"><picture><source srcset="qcc-logo-dark.png" media="(prefers-color-scheme: dark)"><img src="qcc-logo-light.png" alt="QCC | Qinwan Consultant Company"></picture></span><h1>Campaign Control · Team</h1><span class="sp"></span><span class="me">' + esc(me().member || '') + (me().title ? ' · ' + esc(me().title) : '') + '</span><button class="btn ghost" id="logout" style="padding:6px 12px;min-height:32px">Sign out</button><span class="live"><i class="dot ' + dot + '"></i>' + esc(err || stale) + '</span></header><nav aria-label="Main navigation"><div class="qcc-nav-brand"><img src="qcc-logo-dark.png" alt="QCC Qinwan Consultant Company"></div>' + tabs.map(function (t) { var caption = t[0] === 'overview' ? 'Workspace' : t[0] === 'firms' ? 'Outreach' : t[0] === 'activity' ? 'Management' : (isCaller() && t[0] === 'leads' ? 'Call workspace' : ''); return (caption ? '<div class="qcc-nav-caption">' + caption + '</div>' : '') + '<button data-t="' + t[0] + '" class="' + (tab === t[0] ? 'on' : '') + '"' + (tab === t[0] ? ' aria-current="page"' : '') + '>' + navIcon(t[0]) + '<span class="nav-text">' + t[1] + '</span></button>'; }).join('') + '</nav><main>' + body + '' + (isCaller() ? '<p class="muted">Every call you save here is recorded with your name and is visible to the whole team.</p>' : '<p class="muted">Copy of the campaign data, refreshed from the PC every minute. Changes you make here are sent to Abdelrahman\'s PC and logged with your name. First mails go out automatically as each firm opens.</p>') + '</main>' + (L.id ? leadDrawerHtml() : DR ? drawerHtml() : '');
     Object.keys(fv).forEach(function (id) { var e = document.getElementById(id); if (e) e.value = fv[id]; });
     if (!isAdmin()) {
       var e1 = document.getElementById('dst'); if (e1 && e1.parentNode) e1.parentNode.remove();
