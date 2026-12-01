@@ -123,6 +123,14 @@ nav button.on:after { content:""; position:absolute; right:12px; width:6px; heig
 @media(min-width:861px) { nav:before { content:none; display:none; } nav { padding:14px 12px 18px; gap:3px; } nav button { min-height:44px; padding:10px 14px; } }
 @media(max-width:860px) { .qcc-nav-brand,.qcc-nav-caption { display:none; } nav { gap:6px; } nav button { gap:7px; white-space:nowrap; } nav button .nav-icon { width:16px; height:16px; flex-basis:16px; } nav button.on:after { display:none; } nav button.on .nav-icon { color:inherit; } }
 
+
+/* Compact overview cards */
+.overview-grid { align-items:start; }.overview-grid .list li { align-items:center; }.overview-grid .list li > span:first-child { min-width:0; }.overview-grid .list li .tag { align-self:center; flex:0 0 auto; line-height:1.4; white-space:nowrap; }
+.overview-grid .overview-status { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin:0 0 16px; }.overview-grid .overview-subhead { display:flex; align-items:center; justify-content:space-between; gap:10px; margin:0 0 10px; }.overview-grid .overview-subhead h3 { margin:0; }
+.overview-details { margin-top:8px; }.overview-details summary { cursor:pointer; color:var(--accent); font-weight:600; padding:8px 0; }.overview-details summary:focus-visible { outline:3px solid var(--accent); outline-offset:3px; }.overview-details .list { margin-top:4px; }
+.overview-chart { min-height:145px; }.overview-chart .bars { height:150px; }.overview-chart .bars div, .overview-chart .axis span { max-width:40px; }.overview-chart .axis { margin-top:7px; }.overview-chart .axis span { font-size:10px; }.overview-legend { display:flex; gap:16px; flex-wrap:wrap; margin-top:13px; }.overview-legend i { width:9px; height:9px; display:inline-block; border-radius:3px; margin-right:6px; }
+@media(max-width:600px){ .overview-grid .list li { gap:8px; }.overview-grid .list li .tag { font-size:10px; padding:2px 7px; } }
+
 </style>
 </head>
 <body>
@@ -246,24 +254,29 @@ nav button.on:after { content:""; position:absolute; right:12px; width:6px; heig
     var rate = sent ? Math.round(1000 * repliedMailed / sent) / 10 : null;
     return '<div class="card"><div class="analytics-head"><div><h3>Campaign at a glance</h3><p class="muted">Calculated from the latest tracker mirror</p></div></div><div class="smart-strip"><div class="smart-item"><b>' + overdue + '</b><span>Past planned date, not marked sent</span><button type="button" data-jump="firms">Review firms →</button></div><div class="smart-item"><b>' + upcoming + '</b><span>Planned from today onward</span><button type="button" data-jump="firms">Explore plan →</button></div><div class="smart-item"><b>' + (rate === null ? '—' : rate + '%') + '</b><span>Firms marked replied / firms marked mailed</span></div></div><p class="muted" style="margin:10px 0 0">Excludes tracker holds and stops from planned counts. Tracker status does not confirm delivery.</p></div>';
   }
+  var overviewExpanded = {today:false, events:false};
   function overview() {
     var firms = get('firms') || [], meta = get('meta') || {}, a = meta.autosend || {}, sn = meta.snapshot || {}, t = today();
     var sent = firms.filter(sentLike).length, replies = firms.filter(function (f) { return f.replied || /replied/i.test(f.status); }).length, meet = firms.filter(function (f) { return /meeting/i.test(f.status); }).length;
     var due = firms.filter(function (f) { return f.planned === t; }), doneToday = due.filter(sentLike).length;
     var byDay = {}; firms.forEach(function (f) { if (f.planned) { byDay[f.planned] = byDay[f.planned] || { n: 0, s: 0 }; byDay[f.planned].n++; if (sentLike(f)) byDay[f.planned].s++; } });
-    var days = Object.keys(byDay).sort().filter(function (d) { return d >= '2026-11-29'; }).slice(0, 24), max = Math.max.apply(null, days.map(function (d) { return byDay[d].n; }).concat([1]));
+    var days = Object.keys(byDay).sort().filter(function (d) { return d >= t; }).slice(0, 14), max = Math.max.apply(null, days.map(function (d) { return byDay[d].n; }).concat([1]));
     var bars = days.map(function (d) { var v = byDay[d]; return '<div title="' + esc(fmtDay(d) + ': ' + v.n + ' planned, ' + v.s + ' sent') + '" style="height:' + Math.max(4, Math.round(v.n / max * 145)) + 'px"><span style="height:' + (v.n ? Math.round(v.s / v.n * 100) : 0) + '%"></span></div>'; }).join('');
-    var axis = days.map(function (d, i) { return '<span>' + (i % 3 === 0 ? esc(d.slice(8) + '/' + d.slice(5, 7)) : '') + '</span>'; }).join('');
+    var axis = days.map(function (d, i) { return '<span>' + ((days.length <= 7 || i % 2 === 0) ? esc(d.slice(8) + '/' + d.slice(5, 7)) : '') + '</span>'; }).join('');
     var nxt = (a.next || []).map(function (n) { return '<li><span><b>' + esc(n.firm) + '</b> <span class="muted">' + esc(n.country) + ' · ' + esc((n.at_local || '').slice(11)) + ' local</span></span><span class="muted">' + esc(n.at_cairo) + '</span></li>'; }).join('') || '<li><span class="muted">Nothing else scheduled right now.</span></li>';
     var st = a.paused ? '<span class="tag bad">PAUSED</span> ' + esc(a.pause_reason || '') : a.enabled ? '<span class="tag ok">ON</span> ' + (a.sent_today || 0) + ' of ' + (a.cap || 19) + ' sent today' : '<span class="tag">OFF</span>';
-    var rows = due.map(function (f) { return '<li><span><b>' + esc(f.firm) + '</b> <span class="muted">' + esc(f.country) + ' · tier ' + esc(f.tier) + '</span></span>' + tagFor(f.status) + '</li>'; }).join('') || '<li><span class="muted">No mails planned for today.</span></li>';
+    var dueRows = due.map(function (f) { return '<li><span><b>' + esc(f.firm) + '</b> <span class="muted">' + esc(f.country) + ' · tier ' + esc(f.tier) + '</span></span>' + tagFor(f.status) + '</li>'; });
+    var rows = dueRows.slice(0, 5).join('') || '<li><span class="muted">No mails planned for today.</span></li>';
+    var moreRows = dueRows.length > 5 ? '<details id="ovmoretoday" class="overview-details"' + (overviewExpanded.today ? ' open' : '') + '><summary>View ' + (dueRows.length - 5) + ' more</summary><ul class="list">' + dueRows.slice(5).join('') + '</ul></details>' : '';
+    var events = (get('activity') || []).slice(0, 8).map(function (e) { return '<li><span><b>' + esc(e.kind) + '</b> ' + esc(e.firm) + '</span><span class="muted">' + esc(fmtAt(e.at)) + '</span></li>'; });
+    var moreEvents = events.length > 4 ? '<details id="ovmoreevents" class="overview-details"' + (overviewExpanded.events ? ' open' : '') + '><summary>View ' + (events.length - 4) + ' more events</summary><ul class="list">' + events.slice(4).join('') + '</ul></details>' : '';
     return '<div class="hero"><h2>' + esc(new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })) + '</h2><p>' + doneToday + ' of ' + due.length + ' planned mails sent today. ' + sent + ' firms mailed so far, ' + replies + ' replies, ' + meet + ' meetings set.</p></div>' +
       '<div class="kpis">' + kpi(firms.length, 'Firms in the campaign') + kpi(sent, 'Mailed so far') + kpi(replies, 'Replies') + kpi(meet, 'Meetings set') + kpi((get('calls') || []).filter(function (c) { return c.phone; }).length, 'Phone numbers') + kpi((get('people') || []).length, 'Managers found') + '</div>' +
       campaignSignals(firms, sent, replies, t) + analyticsCharts(firms, sent) +
-      '<div class="grid"><div class="card"><h3>Auto-send</h3><p class="muted">' + st + '</p><h3 style="margin-top:10px">Next to go</h3><ul class="list">' + nxt + '</ul></div>' +
-      '<div class="card"><h3>Today (' + esc(fmtDay(t)) + ')</h3><ul class="list">' + rows + '</ul></div>' +
-      '<div class="card"><h3>Mails planned per day</h3><div class="bars" role="img" aria-label="Mails planned per day">' + bars + '</div><div class="axis">' + axis + '</div><p class="muted">Blue = sent; pale = remaining. Mirror of the PC at ' + esc(meta.at || '') + '.</p></div>' +
-      '<div class="card"><h3>Latest events</h3><ul class="list">' + ((get('activity') || []).slice(0, 8).map(function (e) { return '<li><span><b>' + esc(e.kind) + '</b> ' + esc(e.firm) + '</span><span class="muted">' + esc(fmtAt(e.at)) + '</span></li>'; }).join('') || '<li><span class="muted">No sends or replies recorded yet.</span></li>') + '</ul></div></div>';
+      '<div class="grid overview-grid"><div class="card"><h3>Auto-send</h3><div class="overview-status">' + st + '</div><div class="overview-subhead"><h3>Next to go</h3><span class="muted">Scheduled</span></div><ul class="list">' + nxt + '</ul></div>' +
+      '<div class="card"><div class="overview-subhead"><h3>Today (' + esc(fmtDay(t)) + ')</h3><span class="tag">' + doneToday + ' / ' + due.length + ' marked sent</span></div><ul class="list">' + rows + '</ul>' + moreRows + '</div>' +
+      '<div class="card overview-chart"><div class="overview-subhead"><h3>Upcoming mail plan</h3><span class="muted">Next 14 planned dates</span></div>' + (days.length ? '<div class="bars" role="img" aria-label="Firms by planned day and current send status">' + bars + '</div><div class="axis">' + axis + '</div><div class="overview-legend muted"><span><i style="background:#2572b5"></i>Marked sent</span><span><i style="background:#b9cde1"></i>Not marked sent</span></div>' : '<p class="muted">No upcoming planned dates.</p>') + '<p class="muted">Tracker plan and current status · updated ' + esc(meta.at || 'unknown') + '.</p></div>' +
+      '<div class="card"><div class="overview-subhead"><h3>Latest events</h3><span class="muted">Recent activity</span></div><ul class="list">' + (events.slice(0, 4).join('') || '<li><span class="muted">No sends or replies recorded yet.</span></li>') + '</ul>' + moreEvents + '</div></div>';
   }
   function firmsView() {
     var firms = get('firms') || [], q = F.q.toLowerCase();
@@ -577,6 +590,7 @@ nav button.on:after { content:""; position:absolute; right:12px; width:6px; heig
     [].forEach.call($app.querySelectorAll('button[data-jump]'), function(b) { b.onclick = function() { tab = b.getAttribute('data-jump'); render(); window.scrollTo(0,0); }; });
     var lo = document.getElementById('logout'); if (lo) lo.onclick = function () { if (confirm('Sign out of the QCC team dashboard on this device?')) logout(); };
     var lb = function (id, ev, fn) { var e = document.getElementById(id); if (e) e.addEventListener(ev, fn); };
+    lb('ovmoretoday', 'toggle', function () { overviewExpanded.today = this.open; }); lb('ovmoreevents', 'toggle', function () { overviewExpanded.events = this.open; });
     lb('waall', 'click', function () { L.waMode = false; L.waStatus = ''; L.page = 0; L.rows = []; L.total = 0; L.waMap = null; loadLeads(false); });
     lb('waqueue', 'click', function () { L.waMode = true; L.waStatus = ''; L.page = 0; L.rows = []; L.total = 0; L.waMap = null; loadLeads(false); });
     [].forEach.call($app.querySelectorAll('button[data-was]'), function (b) { b.onclick = function () { L.waMode = true; L.waStatus = b.getAttribute('data-was'); L.page = 0; L.rows = []; L.total = 0; L.waMap = null; loadLeads(false); }; });
