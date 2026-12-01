@@ -36,6 +36,7 @@ a { color: var(--accent); } .btn { display: inline-block; background: var(--acce
 .drawer h2 { margin: 0; font-size: 18px; } .drawer label { display: flex; flex-direction: column; gap: 4px; color: var(--muted); font-size: 12px; } .drawer textarea { background: var(--panel); color: var(--fg); border: 1px solid var(--line); border-radius: 8px; padding: 9px 10px; font: inherit; min-height: 70px; max-width: 100%; }
 .btn.warn { background: var(--warn); } .btn.bad { background: var(--bad); } .btn[disabled] { opacity: .5; cursor: not-allowed; } .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; } .me { font-size: 12px; color: var(--muted); }
 tr.click { cursor: pointer; } tr.click:hover td { background: var(--soft); }
+.wa-count { padding:0; border:0; background:transparent; color:inherit; text-align:left; cursor:pointer; font:inherit; border-radius:12px; } .wa-count .kpi { height:100%; } .wa-count:focus-visible { outline:3px solid var(--accent); outline-offset:3px; } .wa-count:hover .kpi { border-color:var(--accent); }
 </style>
 </head>
 <body>
@@ -180,7 +181,7 @@ tr.click { cursor: pointer; } tr.click:hover td { background: var(--soft); }
       '<div class="card"><h3>Send log</h3><ul class="list">' + (log.slice(0, 40).map(function (r) { return '<li><span><b>' + esc(r.ev) + '</b> ' + esc(r.firm) + (r.note ? '<br><span class="muted">' + esc(r.note) + '</span>' : '') + '</span><span class="muted">' + esc(fmtAt(r.at)) + '</span></li>'; }).join('') || '<li><span class="muted">No mails sent yet.</span></li>') + '</ul></div></div>';
   }
   // ---- Saudi call leads: kept in their own tables (not in the snapshot), searched and paged on the server, calls logged straight to Supabase with the member's name.
-  var L = { country: '', cat: 'Consultancy', prio: '', status: '', q: '', page: 0, rows: [], total: 0, busy: false, stats: null, id: null, hist: [], T: 0, waMode: false, waMap: null, waSaving: false, waCounts: null, waDraft: {}, waLoadSeq: 0 }, PAGE = 40;
+  var L = { country: '', cat: 'Consultancy', prio: '', status: '', q: '', page: 0, rows: [], total: 0, busy: false, stats: null, id: null, hist: [], T: 0, waMode: false, waStatus: '', waMap: null, waSaving: false, waCounts: null, waDraft: {}, waLoadSeq: 0 }, PAGE = 40;
   var OUTC = ['No answer', 'Voicemail left', 'Call back later', 'Spoke', 'Call booked', 'Meeting set', 'Send us a mail', 'Not interested', 'Do not call', 'Wrong number'];
   async function rpc(fn, body) {
     var r = await fetch(SB + '/rest/v1/rpc/' + fn, { method: 'POST', headers: { apikey: ANON, Authorization: 'Bearer ' + ANON, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
@@ -193,7 +194,7 @@ tr.click { cursor: pointer; } tr.click:hover td { background: var(--soft); }
     L.busy = true; if (tab === 'leads') render();
     try {
       var res = waMode
-        ? await rpc('qcc_wa_queue', { p_key: KEY, p_limit: PAGE, p_offset: L.page * PAGE })
+        ? (L.waStatus ? await rpc('qcc_wa_list', { p_key: KEY, p_status: L.waStatus, p_limit: PAGE, p_offset: L.page * PAGE }) : await rpc('qcc_wa_queue', { p_key: KEY, p_limit: PAGE, p_offset: L.page * PAGE }))
         : await rpc('qcc_leads_list', { p_key: KEY, p_cat: L.cat, p_prio: L.prio, p_status: L.status, p_q: L.q, p_limit: PAGE, p_offset: L.page * PAGE, p_country: L.country });
       if (sequence !== L.waLoadSeq) return;
       var rows = res.rows || [], numbers = [], statuses = null, statusError = false;
@@ -263,7 +264,7 @@ tr.click { cursor: pointer; } tr.click:hover td { background: var(--soft); }
       await rpc('qcc_wa_set', { p_key: KEY, p_id: id, p_field: field, p_status: chosen });
       delete L.waDraft[number];
       // Verification removes a row from the queue. Reset its offset so shifted rows cannot be skipped.
-      if (queueAtStart && L.waMode && chosen !== 'Unknown') L.page = 0;
+      if (queueAtStart && L.waMode) L.page = 0;
       toast('WhatsApp result saved'); await loadLeads(false);
     } catch (e) { if (e.message !== 'auth') toast('Not saved: ' + e.message); }
     L.waSaving = false; if (D && tab === 'leads') render();
@@ -273,10 +274,10 @@ tr.click { cursor: pointer; } tr.click:hover td { background: var(--soft); }
     Object.keys(s.by_cat).forEach(function (k) { tot += s.by_cat[k].total; called += s.by_cat[k].called; });
     var bs = s.by_status || {}, today = s.today || {}, tn = 0, tl = Object.keys(today).map(function (k) { tn += today[k]; return esc(k) + ' ' + today[k]; }).join(' · ');
     var wc = L.waCounts;
-    var waSummary = '<div class="card"><h3>WhatsApp verification</h3><p class="muted">Distinct supported Saudi and UAE numbers across all call leads; shared numbers count once.</p>' + (wc ? '<div class="kpis">' + kpi(wc.available, 'Available') + kpi(wc.unavailable, 'Unavailable') + kpi(wc.unverified, 'Unverified') + '</div>' : '<p class="muted">Counts unavailable or loading.</p>') + '</div>';
+    var waSummary = '<div class="card"><h3>WhatsApp verification</h3><p class="muted">Distinct supported Saudi and UAE numbers across all call leads; shared numbers count once.</p>' + (wc ? '<div class="kpis">' + '<button class="wa-count" data-was="Available" aria-label="Open available WhatsApp numbers">' + kpi(wc.available, 'Available') + '</button><button class="wa-count" data-was="Unavailable" aria-label="Open unavailable WhatsApp numbers">' + kpi(wc.unavailable, 'Unavailable') + '</button><button class="wa-count" data-was="Unknown" aria-label="Open unverified WhatsApp numbers">' + kpi(wc.unverified, 'Unverified') + '</button>' + '</div>' : '<p class="muted">Counts unavailable or loading.</p>') + '</div>';
     var kp = '<div class="kpis">' + kpi(tot, 'Leads with a number') + kpi(called, 'Called so far') + kpi(tn, 'Calls today (Saudi date)') + kpi(bs['Spoke'] || 0, 'Spoke') + kpi((bs['Call booked'] || 0) + (bs['Meeting set'] || 0), 'Call or meeting booked') + kpi((bs['Not interested'] || 0) + (bs['Do not call'] || 0), 'Not interested / do not call') + '</div>';
     var sel = function (id, val, items) { return '<select id="' + id + '">' + items.map(function (x) { return '<option value="' + esc(x[0]) + '"' + (x[0] === val ? ' selected' : '') + '>' + esc(x[1]) + '</option>'; }).join('') + '</select>'; };
-    var bar = '<div class="row" style="margin-bottom:10px"><button type="button" class="btn ' + (L.waMode ? 'ghost' : '') + '" id="waall" aria-pressed="' + (!L.waMode) + '">All call leads</button><button type="button" class="btn ' + (L.waMode ? '' : 'ghost') + '" id="waqueue" aria-pressed="' + L.waMode + '">WhatsApp verification queue</button></div><p class="muted">Check one number at a time. Save only an outcome you observed; a link does not establish permission to message.</p>' + (L.waMode ? '<p class="muted">Unverified numbers, prioritized and deduplicated across firms.</p>' : '') + '<div class="bar"' + (L.waMode ? ' style="display:none"' : '') + '>' + '<input id="lq" placeholder="Search company, manager, city or number" value="' + esc(L.q) + '" style="flex:1 1 220px">' +
+    var bar = '<div class="row" style="margin-bottom:10px"><button type="button" class="btn ' + (L.waMode ? 'ghost' : '') + '" id="waall" aria-pressed="' + (!L.waMode) + '">All call leads</button><button type="button" class="btn ' + (L.waMode ? '' : 'ghost') + '" id="waqueue" aria-pressed="' + L.waMode + '">WhatsApp verification queue</button></div><p class="muted">Check one number at a time. Save only an outcome you observed; a link does not establish permission to message.</p>' + (L.waMode ? '<h3>' + esc(L.waStatus === 'Unknown' ? 'Unverified WhatsApp numbers' : L.waStatus ? L.waStatus + ' WhatsApp numbers' : 'WhatsApp verification queue') + '</h3><p class="muted">Distinct numbers, prioritized and deduplicated across firms.</p>' : '') + '<div class="bar"' + (L.waMode ? ' style="display:none"' : '') + '>' + '<input id="lq" placeholder="Search company, manager, city or number" value="' + esc(L.q) + '" style="flex:1 1 220px">' +
       sel('lcountry', L.country, [['', 'All countries'], ['Saudi Arabia', 'Saudi Arabia'], ['UAE', 'UAE']]) + sel('lcat', L.cat, [['Consultancy', 'Consultancies'], ['Developer', 'Developers'], ['Contractor', 'Contractors (own template)'], ['', 'All']]) +
       sel('lprio', L.prio, [['', 'All priorities'], ['A', 'A: manager mobile'], ['B', 'B: landline or switchboard'], ['C', 'C: contractors']]) +
       sel('lst', L.status, [['', 'All statuses'], ['To call', 'Still to call'], ['Called', 'Called already']].concat(OUTC.map(function (o) { return [o, o]; }))) + '</div>';
@@ -289,7 +290,7 @@ tr.click { cursor: pointer; } tr.click:hover td { background: var(--soft); }
         '<div class="row">' + (tel ? '<a class="btn' + (field === 'landline' ? ' ghost' : '') + '" href="tel:' + esc(tel) + '">' + esc(shown) + '</a>' + waControl(shown, r.country, r.id, field) : '') + leadTag(r.status) + '<button class="btn ghost" data-l="' + esc(r.id) + '">Log call</button></div></div>';
     }).join('') || '<p class="muted">' + (L.busy ? 'Loading…' : 'No leads match.') + '</p>';
     var from = L.total ? L.page * PAGE + 1 : 0, to = Math.min(L.total, (L.page + 1) * PAGE);
-    var pager = L.waMode
+    var pager = L.waMode && !L.waStatus
       ? '<p class="muted">Showing the next ' + L.rows.length + ' of ' + L.total + ' unverified numbers' + (L.busy ? ' · loading' : '') + '. This list refreshes after each result.</p>'
       : '<div class="row" style="justify-content:space-between;margin-top:8px"><span class="muted">' + from + '–' + to + ' of ' + L.total + (L.busy ? ' · loading' : '') + '</span><span class="row"><button class="btn ghost" id="lprev"' + (L.page ? '' : ' disabled') + '>Previous</button><button class="btn ghost" id="lnext"' + (to < L.total ? '' : ' disabled') + '>Next</button></span></div>';
     var recent = (s.recent || []).slice(0, 15).map(function (c) { return '<li><span><b dir="auto">' + esc(c.name || c.lead_id) + '</b> ' + leadTag(c.outcome) + (c.person ? ' · ' + esc(c.person) : '') + (c.notes ? '<br><span class="muted">' + esc(String(c.notes).slice(0, 140)) + (c.next ? ' → ' + esc(c.next) : '') + '</span>' : '') + '</span><span class="muted">' + esc(c.member) + '<br>' + esc(fmtAt(c.at)) + '</span></li>'; }).join('') || '<li><span class="muted">No calls logged yet.</span></li>';
@@ -461,8 +462,9 @@ tr.click { cursor: pointer; } tr.click:hover td { background: var(--soft); }
     cb('wf', function () { cmd('run_workflow', {}, 'Tracking run'); }); cb('pg', function () { cmd('ping', {}, 'Link test'); });
     var lo = document.getElementById('logout'); if (lo) lo.onclick = function () { if (confirm('Sign out of the QCC team dashboard on this device?')) logout(); };
     var lb = function (id, ev, fn) { var e = document.getElementById(id); if (e) e.addEventListener(ev, fn); };
-    lb('waall', 'click', function () { L.waMode = false; L.page = 0; L.rows = []; L.total = 0; L.waMap = null; loadLeads(false); });
-    lb('waqueue', 'click', function () { L.waMode = true; L.page = 0; L.rows = []; L.total = 0; L.waMap = null; loadLeads(false); });
+    lb('waall', 'click', function () { L.waMode = false; L.waStatus = ''; L.page = 0; L.rows = []; L.total = 0; L.waMap = null; loadLeads(false); });
+    lb('waqueue', 'click', function () { L.waMode = true; L.waStatus = ''; L.page = 0; L.rows = []; L.total = 0; L.waMap = null; loadLeads(false); });
+    [].forEach.call($app.querySelectorAll('button[data-was]'), function (b) { b.onclick = function () { L.waMode = true; L.waStatus = b.getAttribute('data-was'); L.page = 0; L.rows = []; L.total = 0; L.waMap = null; loadLeads(false); }; });
     [].forEach.call($app.querySelectorAll('button.wa-save'), function (b) { b.onclick = function () { saveWaResult(b); }; });
     [].forEach.call($app.querySelectorAll('select.wa-select'), function (sel) { sel.onchange = function () { var row = sel.closest('[data-wa-id]'); L.waDraft[row.getAttribute('data-wa-number')] = sel.value; }; });
     lb('lq', 'input', function () { L.q = document.getElementById('lq').value; leadFilterChanged(); });
