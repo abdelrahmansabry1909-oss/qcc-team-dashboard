@@ -349,10 +349,10 @@ nav button.on:after { content:""; position:absolute; right:12px; width:6px; heig
     if (digits.slice(0, 2) === '00') digits = digits.slice(2);
     else if (raw.charAt(0) !== '+' && digits.charAt(0) === '0') {
       var prefix = country === 'Saudi Arabia' ? '966' : country === 'UAE' ? '971' : '';
-      if (!prefix || digits.length !== 10) return '';
+      if (!prefix || !(digits.length === 10 || (country === 'UAE' && digits.length === 9))) return '';
       digits = prefix + digits.slice(1);
     }
-    return /^(966|971)\d{9}$/.test(digits) ? digits : '';
+    return /^(966[0-9]{9}|971[0-9]{9}|971[234679][0-9]{7})$/.test(digits) ? digits : '';
   }
   function whatsappLink(value, country) {
     var number = whatsappNumber(value, country);
