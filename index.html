@@ -304,6 +304,7 @@ nav button.on:after { content:""; position:absolute; right:12px; width:6px; heig
   // ---- Saudi call leads: kept in their own tables (not in the snapshot), searched and paged on the server, calls logged straight to Supabase with the member's name.
   var L = { country: '', cat: 'Consultancy', prio: '', status: '', q: '', page: 0, rows: [], total: 0, busy: false, stats: null, id: null, hist: [], T: 0, waMode: false, waStatus: '', waMap: null, waSaving: false, waCounts: null, waDraft: {}, waLoadSeq: 0 }, PAGE = 40;
   var OUTC = ['No answer', 'Voicemail left', 'Call back later', 'Spoke', 'Call booked', 'Meeting set', 'Send us a mail', 'Not interested', 'Do not call', 'Wrong number'];
+  var WA_OUTC = ['Message sent', 'Reply received', 'No reply', 'Follow-up requested', 'Interested', 'Not interested', 'Do not contact', 'Wrong number'];
   async function rpc(fn, body) {
     var r = await fetch(SB + '/rest/v1/rpc/' + fn, { method: 'POST', headers: { apikey: ANON, Authorization: 'Bearer ' + ANON, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
     if (r.status === 401 || r.status === 403) { err = 'Your sign-in expired or is not valid. Please sign in again.'; D = null; KEY = ''; try { localStorage.removeItem('qcc_key'); } catch (e) {} render(); throw new Error('auth'); }
@@ -431,7 +432,37 @@ nav button.on:after { content:""; position:absolute; right:12px; width:6px; heig
       '<label>Outcome<select id="lo2">' + OUTC.map(function (o) { return '<option>' + esc(o) + '</option>'; }).join('') + '</select></label>' +
       '<label>Spoke with<input id="lp2" placeholder="Name and role"></label><label>Feedback / notes<textarea id="ln2" placeholder="What they said"></textarea></label><label>Next step<input id="lx2" placeholder="Next step and date"></label>' +
       '<div><button class="btn" id="lsave2">Save call</button></div><p class="muted">Not interested, Do not call and Wrong number mark every firm that shares this mobile. Respect a "do not call" at once.</p>' +
-      '<h3 style="margin:6px 0 0">Call history (' + L.hist.length + ')</h3><ul class="list">' + (L.hist.map(histItem).join('') || '<li><span class="muted">Not called yet.</span></li>') + '</ul></aside>';
+      '<h3 style="margin:6px 0 0">Call history (' + L.hist.length + ')</h3><ul class="list">' + (L.hist.map(histItem).join('') || '<li><span class="muted">Not called yet.</span></li>') + '</ul>' +
+      '<h3>Log WhatsApp interaction</h3><p class="muted">Record what happened after you contact them. Saving this log does not send a message or change call status.</p>' +
+      '<label>Outcome<select id="wlo">' + WA_OUTC.map(function (o) { return '<option>' + esc(o) + '</option>'; }).join('') + '</select></label>' +
+      '<label>Contact person<input id="wlp" placeholder="Name and role"></label><label>Feedback / notes<textarea id="wln" placeholder="What happened"></textarea></label><label>Next step<input id="wlx" placeholder="Next step and date"></label>' +
+      '<div><button class="btn" id="wlsave">Save WhatsApp log</button></div><h3>WhatsApp history (' + (L.waHist || []).length + ')</h3><ul class="list">' + ((L.waHist || []).map(waHistoryItem).join('') || '<li><span class="muted">No WhatsApp interactions logged yet.</span></li>') + '</ul></aside>';
+  }
+  function waHistoryItem(h) {
+    if (L.waEdit === h.id) return '<li style="flex-direction:column"><b>Edit WhatsApp log</b><label>Outcome<select id="weo">' + WA_OUTC.map(function (o) { return '<option' + (o === h.outcome ? ' selected' : '') + '>' + esc(o) + '</option>'; }).join('') + '</select></label><label>Contact person<input id="wep" value="' + esc(h.person || '') + '"></label><label>Feedback / notes<textarea id="wen">' + esc(h.notes || '') + '</textarea></label><label>Next step<input id="wex" value="' + esc(h.next || '') + '"></label><div class="row"><button class="btn" id="wesave">Save changes</button><button class="btn ghost" id="wecancel">Cancel</button></div></li>';
+    var can = isAdmin() || (h.member === me().member && h.outcome !== 'Do not contact');
+    return '<li><span>' + leadTag(h.outcome) + (h.person ? ' · ' + esc(h.person) : '') + (h.notes ? '<br><span class="muted">' + esc(h.notes) + '</span>' : '') + (h.next ? '<br><span class="muted">Next: ' + esc(h.next) + '</span>' : '') + (can ? '<br><button class="btn ghost" data-wee="' + h.id + '">Edit</button> <button class="btn ghost" data-wed="' + h.id + '">Delete</button>' : '') + '</span><span class="muted">' + esc(h.member) + '<br>' + esc(fmtAt(h.at)) + (h.edited_by ? '<br>edited by ' + esc(h.edited_by) : '') + '</span></li>';
+  }
+  async function loadWaHistory(id) {
+    var rows = await rpc('qcc_wa_interactions', {p_key: KEY, p_id: id});
+    if (L.id === id) L.waHist = rows;
+  }
+  async function saveWaInteraction(editing) {
+    if (L.waLogSaving) return;
+    var id = L.id, prefix = editing ? 'we' : 'wl', v = function (s) { var e = document.getElementById(prefix + s); return e ? e.value : ''; };
+    var body = {p_key: KEY, p_outcome: v('o'), p_person: v('p'), p_notes: v('n'), p_next: v('x')};
+    if (editing) body.p_log_id = L.waEdit; else body.p_id = id;
+    L.waLogSaving = true;
+    try { await rpc(editing ? 'qcc_wa_edit' : 'qcc_wa_log', body); L.waEdit = null; await loadWaHistory(id); toast('WhatsApp log saved'); if (L.id === id) { ['wlp','wln','wlx'].forEach(function(k) { var e = document.getElementById(k); if (e) e.value = ''; }); render(); } }
+    catch (e) { if (e.message !== 'auth') toast('Not saved: ' + e.message); }
+    L.waLogSaving = false;
+  }
+  async function deleteWaInteraction(logId) {
+    if (L.waLogSaving || !confirm('Delete this WhatsApp log from the history?')) return;
+    var id = L.id; L.waLogSaving = true;
+    try { await rpc('qcc_wa_delete', {p_key: KEY, p_log_id: logId}); L.waEdit = null; await loadWaHistory(id); toast('WhatsApp log deleted'); if (L.id === id) render(); }
+    catch (e) { if (e.message !== 'auth') toast('Not deleted: ' + e.message); }
+    L.waLogSaving = false;
   }
   // A member can change his own calls (an admin any call); undoing or deleting a "Do not call" is admin-only. The server enforces the same rules and keeps an audit trail.
   function canChange(h) { return isAdmin() || (h.member === me().member && h.outcome !== 'Do not call'); }
@@ -464,8 +495,9 @@ nav button.on:after { content:""; position:absolute; right:12px; width:6px; heig
     L.saving = false; if (D && L.id) render();
   }
   async function openLead(id) {
-    L.id = id; L.openRow = L.rows.filter(function (x) { return x.id === id; })[0] || null; L.hist = []; L.edit = null; render();
+    L.id = id; L.openRow = L.rows.filter(function (x) { return x.id === id; })[0] || null; L.hist = []; L.edit = null; L.waHist = []; L.waEdit = null; render();
     try { L.hist = await rpc('qcc_lead_history', { p_key: KEY, p_id: id }); } catch (e) {}
+    try { await loadWaHistory(id); } catch (e) { if (e.message !== 'auth') toast('Could not load WhatsApp history'); }
     if (L.id === id) render();
   }
   async function saveCall() {
@@ -567,7 +599,7 @@ nav button.on:after { content:""; position:absolute; right:12px; width:6px; heig
     if (!hasMail()) { tabs = tabs.filter(function (t) { return t[0] !== 'replies'; }); if (tab === 'replies') tab = 'overview'; }
     if (isCaller()) { tabs = [['leads', 'Call leads'], ['todo', 'To do']]; if (tab !== 'todo') tab = 'leads'; if (!L.init) { L.init = true; L.country = 'Saudi Arabia'; L.cat = 'Consultancy'; L.prio = 'A'; setTimeout(function () { loadLeads(true); loadTasks(true); }, 0); } }
     var body = tab === 'replies' && hasMail() ? repliesView() : tab === 'todo' ? tasksCard() : tab === 'firms' ? firmsView() : tab === 'calls' ? callsView() : tab === 'leads' ? leadsView() : tab === 'people' ? peopleView() : tab === 'activity' ? activityView() : tab === 'control' ? controlView() : ((tab === 'overview' && hasMail() ? repliesBanner() : '') + overview());
-    var fv = {}; ['lo2', 'lp2', 'ln2', 'lx2', 'eo', 'ep', 'en', 'ex'].forEach(function (id) { var e = document.getElementById(id); if (e) fv[id] = e.value; }); [].forEach.call(document.querySelectorAll('[data-keep]'), function (e) { if (e.id) fv[e.id] = e.value; });
+    var fv = {}; ['lo2', 'lp2', 'ln2', 'lx2', 'eo', 'ep', 'en', 'ex', 'wlo', 'wlp', 'wln', 'wlx', 'weo', 'wep', 'wen', 'wex'].forEach(function (id) { var e = document.getElementById(id); if (e) fv[id] = e.value; }); [].forEach.call(document.querySelectorAll('[data-keep]'), function (e) { if (e.id) fv[e.id] = e.value; });
     var keep = document.activeElement && document.activeElement.id, selStart = document.activeElement && document.activeElement.selectionStart;
     $app.innerHTML = '<header><span class="plate"><picture><source srcset="qcc-logo-dark.png" media="(prefers-color-scheme: dark)"><img src="qcc-logo-light.png" alt="QCC | Qinwan Consultant Company"></picture></span><h1>Campaign Control · Team</h1><span class="sp"></span><span class="me">' + esc(me().member || '') + (me().title ? ' · ' + esc(me().title) : '') + '</span><button class="btn ghost" id="logout" style="padding:6px 12px;min-height:32px">Sign out</button><span class="live"><i class="dot ' + dot + '"></i>' + esc(err || stale) + '</span></header><nav aria-label="Main navigation"><div class="qcc-nav-brand"><img src="qcc-logo-dark.png" alt="QCC Qinwan Consultant Company"></div>' + tabs.map(function (t) { var caption = t[0] === 'overview' ? 'Workspace' : t[0] === 'firms' ? 'Outreach' : t[0] === 'activity' ? 'Management' : (isCaller() && t[0] === 'leads' ? 'Call workspace' : ''); return (caption ? '<div class="qcc-nav-caption">' + caption + '</div>' : '') + '<button data-t="' + t[0] + '" class="' + (tab === t[0] ? 'on' : '') + '"' + (tab === t[0] ? ' aria-current="page"' : '') + '>' + navIcon(t[0]) + '<span class="nav-text">' + t[1] + '</span></button>'; }).join('') + '</nav><main>' + body + '' + (isCaller() ? '<p class="muted">Every call you save here is recorded with your name and is visible to the whole team.</p>' : '<p class="muted">Copy of the campaign data, refreshed from the PC every minute. Changes you make here are sent to Abdelrahman\'s PC and logged with your name. First mails go out automatically as each firm opens.</p>') + '</main>' + (L.id ? leadDrawerHtml() : DR ? drawerHtml() : '');
     Object.keys(fv).forEach(function (id) { var e = document.getElementById(id); if (e) e.value = fv[id]; });
@@ -606,6 +638,9 @@ nav button.on:after { content:""; position:absolute; right:12px; width:6px; heig
     [].forEach.call($app.querySelectorAll('button[data-t2]'), function (b) { b.onclick = function () { tab = b.getAttribute('data-t2'); render(); window.scrollTo(0, 0); }; });
     [].forEach.call($app.querySelectorAll('button[data-tdone]'), function (b) { b.onclick = function () { saveTask(b.getAttribute('data-tdone')); }; });
     lb('lsave2', 'click', saveCall); lb('esave', 'click', editCall); lb('ecancel', 'click', function () { L.edit = null; render(); });
+    lb('wlsave', 'click', function () { saveWaInteraction(false); }); lb('wesave', 'click', function () { saveWaInteraction(true); }); lb('wecancel', 'click', function () { L.waEdit = null; render(); });
+    [].forEach.call($app.querySelectorAll('button[data-wee]'), function (b) { b.onclick = function () { L.waEdit = +b.getAttribute('data-wee'); render(); }; });
+    [].forEach.call($app.querySelectorAll('button[data-wed]'), function (b) { b.onclick = function () { deleteWaInteraction(+b.getAttribute('data-wed')); }; });
     [].forEach.call($app.querySelectorAll('button[data-ce]'), function (b) { b.onclick = function () { L.edit = +b.getAttribute('data-ce'); render(); }; });
     [].forEach.call($app.querySelectorAll('button[data-cd]'), function (b) { b.onclick = function () { deleteCall(+b.getAttribute('data-cd')); }; });
     if (L.id) { var cl = function () { L.id = null; L.openRow = null; L.edit = null; render(); }; lb('dclose', 'click', cl); lb('dbg', 'click', cl); }
