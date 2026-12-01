@@ -5,14 +5,14 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
 <title>QCC Campaign Control | Team</title>
-<link rel="icon" type="image/png" href="qcc-logo-light.png">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2064%2064%22%3E%3Crect%20width%3D%2264%22%20height%3D%2264%22%20rx%3D%229%22%20fill%3D%22white%22%2F%3E%3Ctext%20x%3D%2232%22%20y%3D%2240%22%20text-anchor%3D%22middle%22%20font-family%3D%22Georgia%2Cserif%22%20font-weight%3D%22bold%22%20font-size%3D%2224%22%20fill%3D%22%23222%22%3EQCC%3C%2Ftext%3E%3C%2Fsvg%3E">
 <style>
 :root { --bg:#f4f3ef; --panel:#fff; --fg:#1b2230; --muted:#667085; --line:#e4e2db; --accent:#1d4f91; --ok:#1d8a5a; --warn:#c27a0e; --bad:#c0392f; --soft:#f0eee8; --c1:#2a5fa8; --c2:#e08e2b; --c3:#8793a5; }
 @media (prefers-color-scheme: dark) { :root { --bg:#10141a; --panel:#181e27; --fg:#e9ecf1; --muted:#99a3b3; --line:#283140; --accent:#6ea0e6; --ok:#4fc08d; --warn:#e3a54b; --bad:#ee7168; --soft:#141a22; --c1:#6ea0e6; --c2:#e6a64f; --c3:#7d8a9c; } }
 * { box-sizing: border-box; } html, body { margin: 0; }
 body { background: var(--bg); color: var(--fg); font: 14px/1.5 "Segoe UI", system-ui, -apple-system, sans-serif; -webkit-font-smoothing: antialiased; }
 header { position: sticky; top: 0; z-index: 10; background: var(--panel); border-bottom: 1px solid var(--line); padding: 8px 14px; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
-header .plate { display: block; background: #fff; border-radius: 7px; padding: 5px 7px; } header img { height: 34px; width: auto; display: block; }
+header .plate { display: block; background: #fff; border-radius: 7px; padding: 5px 7px; } header img { height: 24px; width: auto; display: block; }
 header h1 { font-size: 15px; margin: 0; font-weight: 650; } header .sp { flex: 1; }
 .live { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); } .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--ok); } .dot.off { background: var(--bad); } .dot.warn { background: var(--warn); }
 nav { display: flex; gap: 6px; padding: 10px 14px 0; overflow-x: auto; } nav button { flex: 0 0 auto; background: var(--panel); color: var(--fg); border: 1px solid var(--line); border-radius: 999px; padding: 8px 14px; font: inherit; cursor: pointer; min-height: 38px; } nav button.on { background: var(--fg); color: var(--bg); border-color: var(--fg); }
@@ -123,7 +123,7 @@ tr.click { cursor: pointer; } tr.click:hover td { background: var(--soft); }
     render();
   }
   function loginView() {
-    var pic = '<span style="display:inline-block;background:#fff;padding:10px;border-radius:8px"><img style="height:44px;width:auto;display:block;max-width:100%" src="qcc-logo-light.png" alt="QCC | Qinwan Consultant Company"></span>';
+    var pic = '<span style="display:inline-block;background:#fff;padding:10px;border-radius:8px"><img style="height:32px;width:auto;display:block;max-width:100%" src="qcc-logo-light.png" alt="QCC | Qinwan Consultant Company"></span>';
     $app.innerHTML = '<div class="login"><div class="plate" style="align-self:flex-start">' + pic + '</div><h2 style="margin:0">QCC Campaign Control</h2><p class="muted">Team sign-in. Type your name and your 6-digit PIN.</p><input id="nm" placeholder="Your name (for example Mostafa)" autocomplete="username"><input id="pn" placeholder="PIN" inputmode="numeric" maxlength="6" type="password" autocomplete="current-password"><button class="btn" id="go">Sign in</button><p class="err" id="e">' + esc(err) + '</p><p class="muted">Locked out after 5 wrong tries for 15 minutes. Forgot your PIN? Ask Abdelrahman.</p></div>';
     var go = async function () {
       var nm = document.getElementById('nm').value.trim(), pn = document.getElementById('pn').value.trim(); if (!nm || !pn) return;
